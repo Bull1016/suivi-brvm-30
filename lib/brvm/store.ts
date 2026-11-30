@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import fs from "fs";
 import path from "path";
 import { Redis } from "@upstash/redis";
@@ -19,7 +21,29 @@ const KEY_DIV_CURSOR = "brvm:div-cursor";
 /** Builds the Redis key for a dated bulletin analysis. */
 const KEY_BULLETIN = (dateCode: string) => `brvm:bulletin:${dateCode}`;
 
-const SYNCING_TTL_SECONDS = 90;
+/** Lifetime of the state lock: bounds a crashed holder, above the 60 s function limit. */
+const STATE_LOCK_TTL_SECONDS = 90;
+/** Default time a writer waits for the state lock before giving up (409). */
+const STATE_LOCK_WAIT_MS = 5000;
+
+/** Operation holding the state lock; only "quotations" is reported to the UI as syncing. */
+export type StateLockKind = "quotations" | "dividends" | "composition" | "maintenance";
+
+/** Raised when the state lock stays held by another writer beyond the wait budget. */
+export class StateLockBusyError extends Error {
+  constructor() {
+    super("L'état est en cours de mise à jour par une autre opération.");
+    this.name = "StateLockBusyError";
+  }
+}
+
+/** Token of the lock held by the current async call chain (re-entrant acquisitions). */
+const lockContext = new AsyncLocalStorage<{ token: string }>();
+let memoryLock: { token: string; expiresAt: number } | null = null;
+
+/** Releases the Redis lock only when it still holds our token. */
+const RELEASE_LOCK_SCRIPT =
+  'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end';
 
 /** Composition shipped with the repository, used as the default active version. */
 export const COMPOSITION_VERSION = REPOSITORY_COMPOSITION_VERSION;
@@ -89,7 +113,8 @@ function getRedis(): Redis | null {
 
 /** Builds the initial stock collection from repository defaults. */
 function seedStocksFromDefaults(): StockData[] {
-  // Incoming stocks are seeded as "pending" with null market data (no invented price).
+  // Every seeded stock is "pending" with null market data (no invented price).
+  // StockData does not model nullable prices yet (audit M-11), hence the explicit conversion.
   return DEFAULT_BRVM_30_STOCKS.map((s) =>
     processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
   );
@@ -113,18 +138,25 @@ function readJsonFile<T>(relativePath: string): T | null {
   return null;
 }
 
+/** Shape of data/stocks_cache.json, the repository seed state. */
+export type SeedCacheFile = {
+  stocks?: StockData[];
+  lastSyncTime?: string;
+  lastSync?: string;
+  compositionVersion?: string;
+  lastAnalyzedAvisUrl?: string;
+  lastCompositionCheckUrl?: string;
+  lastCompositionCheckAt?: string;
+  pendingComposition?: BrvmState["pendingComposition"];
+};
+
 /** Loads the initial stock state from cache data or repository defaults. */
 function loadSeedState(): BrvmState {
-  const cached = readJsonFile<{
-    stocks?: StockData[];
-    lastSyncTime?: string;
-    lastSync?: string;
-    compositionVersion?: string;
-    lastAnalyzedAvisUrl?: string;
-    lastCompositionCheckUrl?: string;
-    lastCompositionCheckAt?: string;
-    pendingComposition?: BrvmState["pendingComposition"];
-  }>("data/stocks_cache.json");
+  return buildSeedState(readJsonFile<SeedCacheFile>("data/stocks_cache.json"));
+}
+
+/** Builds the seed state from the cache file contents, or from the composition when it is missing. */
+export function buildSeedState(cached: SeedCacheFile | null): BrvmState {
   if (cached?.stocks && Array.isArray(cached.stocks) && cached.stocks.length > 0) {
     const lastSyncTime = typeof cached.lastSyncTime === "string" ? cached.lastSyncTime.trim() : "";
     const legacyLastSync = typeof cached.lastSync === "string" ? cached.lastSync.trim() : "";
@@ -169,7 +201,8 @@ export function reconcileState(stored: BrvmState): BrvmState {
       name: seed.name,
       country: seed.country,
       sector: seed.sector || existing.sector,
-      dividends: existing.dividends?.length ? existing.dividends : seed.dividends,
+      // Never fill a missing history from the seed: no data means no dividend.
+      dividends: existing.dividends ?? [],
     };
     return processStockDividends(merged);
   });
@@ -191,27 +224,42 @@ function loadSeedDescriptions(): Record<string, string> {
   return readJsonFile<Record<string, string>>("data/company_descriptions.json") ?? {};
 }
 
+/** Aligns a stored state on the repository rules; returns null when nothing has to change. */
+function repairState(stored: BrvmState | null): BrvmState | null {
+  if (!stored?.stocks?.length) return loadSeedState();
+  if (needsRepositoryReconciliation(stored)) return reconcileState(stored);
+  const normalized = normalizeStateCountries(stored);
+  return normalized === stored ? null : normalized;
+}
+
 /** Returns the persisted stock state, seeding or reconciling it when necessary. */
 export async function getState(): Promise<BrvmState> {
   const redis = getRedis();
   if (redis) {
     const stored = await redis.get<BrvmState>(KEY_STATE);
-    if (stored?.stocks?.length) {
-      if (needsRepositoryReconciliation(stored)) {
-        const reconciled = reconcileState(stored);
-        await redis.set(KEY_STATE, reconciled);
-        memoryState = reconciled;
-        return reconciled;
-      }
-      const normalized = normalizeStateCountries(stored);
-      if (normalized !== stored) await redis.set(KEY_STATE, normalized);
-      memoryState = normalized;
-      return normalized;
+    const repaired = repairState(stored);
+    if (!repaired) {
+      memoryState = stored;
+      return stored as BrvmState;
     }
-    const seeded = loadSeedState();
-    await redis.set(KEY_STATE, seeded);
-    memoryState = seeded;
-    return seeded;
+    // Persist the repair under the lock, from a fresh read. When another writer holds
+    // the lock, serve the repaired state without writing: that writer will persist.
+    try {
+      return await withStateLock(
+        "maintenance",
+        async () => {
+          const fresh = await redis.get<BrvmState>(KEY_STATE);
+          const next = repairState(fresh) ?? (fresh as BrvmState);
+          if (next !== fresh) await redis.set(KEY_STATE, next);
+          memoryState = next;
+          return next;
+        },
+        { waitMs: 0 }
+      );
+    } catch (error) {
+      if (error instanceof StateLockBusyError) return repaired;
+      throw error;
+    }
   }
 
   if (!memoryState) {
@@ -232,8 +280,11 @@ function needsRepositoryReconciliation(state: BrvmState): boolean {
   return state.compositionVersion !== COMPOSITION_VERSION || state.stocks.length !== BRVM_30_SIZE;
 }
 
-/** Saves stock state to memory and the configured Redis store. */
+/** Saves stock state to memory and Redis. Must run inside withStateLock (no lost writes). */
 export async function saveState(state: BrvmState): Promise<void> {
+  if (!lockContext.getStore()) {
+    throw new Error("saveState must be called inside withStateLock.");
+  }
   const normalized = normalizeStateCountries({
     ...state,
     compositionVersion: state.compositionVersion || COMPOSITION_VERSION,
@@ -260,6 +311,11 @@ export type CompositionControlUpdate = {
  * composition version untouched (a candidate never activates itself).
  */
 export async function updateCompositionControl(update: CompositionControlUpdate): Promise<BrvmState> {
+  return withStateLock("composition", () => applyCompositionControl(update));
+}
+
+/** Applies a composition control update on a fresh read; the caller holds the state lock. */
+async function applyCompositionControl(update: CompositionControlUpdate): Promise<BrvmState> {
   const current = await getState();
   const next: BrvmState = { ...current };
 
@@ -279,25 +335,69 @@ export async function updateCompositionControl(update: CompositionControlUpdate)
   return next;
 }
 
-/** Reports whether a quotation synchronization lock is active. */
+/** Tries once to take the state lock; returns the token on success. */
+async function tryAcquireStateLock(kind: StateLockKind): Promise<string | null> {
+  const token = `${kind}:${randomUUID()}`;
+  const redis = getRedis();
+  if (redis) {
+    const result = await redis.set(KEY_SYNCING, token, { nx: true, ex: STATE_LOCK_TTL_SECONDS });
+    return result === "OK" ? token : null;
+  }
+  const now = Date.now();
+  if (memoryLock && memoryLock.expiresAt > now) return null;
+  memoryLock = { token, expiresAt: now + STATE_LOCK_TTL_SECONDS * 1000 };
+  return token;
+}
+
+/** Releases the state lock if it is still ours (an expired lock may belong to someone else). */
+async function releaseStateLock(token: string): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.eval(RELEASE_LOCK_SCRIPT, [KEY_SYNCING], [token]);
+    return;
+  }
+  if (memoryLock?.token === token) memoryLock = null;
+}
+
+/**
+ * Runs `fn` while holding the single state lock, so every read-modify-write of
+ * `brvm:state` is serialized. Waits up to `waitMs` (default 5 s) for the lock, then
+ * throws StateLockBusyError. Re-entrant: nested calls in the same async chain reuse it.
+ */
+export async function withStateLock<T>(
+  kind: StateLockKind,
+  fn: () => Promise<T>,
+  { waitMs = STATE_LOCK_WAIT_MS }: { waitMs?: number } = {}
+): Promise<T> {
+  if (lockContext.getStore()) return fn();
+
+  const deadline = Date.now() + waitMs;
+  let delay = 100;
+  for (;;) {
+    const token = await tryAcquireStateLock(kind);
+    if (token) {
+      try {
+        return await lockContext.run({ token }, fn);
+      } finally {
+        await releaseStateLock(token);
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new StateLockBusyError();
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
+    delay = Math.min(delay * 2, 1000);
+  }
+}
+
+/** Reports whether a quotation synchronization currently holds the state lock. */
 export async function isSyncing(): Promise<boolean> {
   const redis = getRedis();
   if (redis) {
-    const flag = await redis.get<string>(KEY_SYNCING);
-    return flag === "1";
+    const value = await redis.get<string>(KEY_SYNCING);
+    // "1" is the lock value written by versions before the token-based lock.
+    return typeof value === "string" && (value === "1" || value.startsWith("quotations:"));
   }
-  return false;
-}
-
-/** Creates or clears the quotation synchronization lock. */
-export async function setSyncing(value: boolean): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-  if (value) {
-    await redis.set(KEY_SYNCING, "1", { ex: SYNCING_TTL_SECONDS });
-  } else {
-    await redis.del(KEY_SYNCING);
-  }
+  return Boolean(memoryLock && memoryLock.expiresAt > Date.now() && memoryLock.token.startsWith("quotations:"));
 }
 
 /** Returns the persisted symbol-to-sector map or its default value. */

@@ -10,11 +10,16 @@ export function normalizeCountryCode(country: unknown): string {
     : UNKNOWN_COUNTRY_CODE;
 }
 
-/** Derives sector, dividend streak, dividend status, latest dividend, and metadata for a stock. */
+/**
+ * Derives sector, dividend streak, dividend status, latest dividend, and metadata for a stock.
+ * `touchedAt` is passed only when scraped market data was just applied to the stock;
+ * otherwise the existing `lastUpdated` is kept ("" for a stock never synchronized).
+ */
 export function processStockDividends(
   stock: Omit<StockData, "streak" | "latestDividend" | "lastUpdated" | "source" | "sector" | "dividendStatus"> &
     Partial<Pick<StockData, "streak" | "latestDividend" | "lastUpdated" | "source" | "sector" | "dividendStatus">>,
-  sectorMap: Record<string, string> = DEFAULT_SYMBOL_SECTOR_MAP
+  sectorMap: Record<string, string> = DEFAULT_SYMBOL_SECTOR_MAP,
+  touchedAt?: string
 ): StockData {
   const dividends: DividendHistory[] = stock.dividends ?? [];
   const currentYear = new Date().getFullYear();
@@ -86,7 +91,7 @@ export function processStockDividends(
     streak: consecutiveYears,
     dividendStatus,
     latestDividend,
-    lastUpdated: new Date().toISOString(),
+    lastUpdated: touchedAt ?? stock.lastUpdated ?? "",
     source: stock.source === "pending" ? "pending" : stock.source || "fallback",
   };
 }

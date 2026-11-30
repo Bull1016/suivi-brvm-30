@@ -1,20 +1,26 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { isCronAuthorized } from "../../lib/brvm/http.js";
+import { checkConfirmRateLimit, isAdminAuthorized } from "../../lib/brvm/http.js";
 import { confirmComposition } from "../../lib/brvm/service.js";
 
 /**
  * Activates a composition candidate extracted from an official avis.
- * Never triggered by the public "Actualiser" button: it requires the CRON_SECRET
- * authorization header, so only an authenticated operator can change the index composition.
+ * Never triggered by the public "Actualiser" button: it requires the ADMIN_TOKEN
+ * operator token (distinct from CRON_SECRET) and is rate limited against guessing.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") {
     return res.status(405).json({ success: false, message: "Méthode non autorisée." });
   }
 
-  if (!isCronAuthorized(req)) {
-    console.warn("Composition confirmation unauthorized: invalid CRON_SECRET authorization header.");
-    return res.status(401).json({ success: false, message: "Non autorisé. Jeton CRON_SECRET invalide." });
+  const platformIp = req.headers["x-vercel-forwarded-for"];
+  const callerIp = (Array.isArray(platformIp) ? platformIp[0] : platformIp) || req.socket.remoteAddress;
+  if (!(await checkConfirmRateLimit(callerIp))) {
+    return res.status(429).json({ success: false, message: "Trop de tentatives. Réessayez dans 15 minutes." });
+  }
+
+  if (!isAdminAuthorized(req)) {
+    console.warn("Composition confirmation unauthorized: invalid operator token.");
+    return res.status(401).json({ success: false, message: "Non autorisé. Jeton opérateur invalide." });
   }
 
   const rawId = req.body?.id;

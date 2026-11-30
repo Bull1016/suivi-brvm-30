@@ -158,11 +158,12 @@ export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
   return scrapedStocks;
 }
 
-/** Merges scraped quotations into the existing stock collection. */
+/** Merges scraped quotations into the existing stock collection; only matched stocks get `syncedAt`. */
 export function mergeScrapedQuotes(
   existing: StockData[],
   scraped: ScrapedQuote[],
-  sectorMap: Record<string, string>
+  sectorMap: Record<string, string>,
+  syncedAt: string = new Date().toISOString()
 ): StockData[] {
   return existing.map((existingStock) => {
     const quote = scraped.find(
@@ -180,7 +181,8 @@ export function mergeScrapedQuotes(
         variation: quote.variation !== undefined ? quote.variation : existingStock.variation,
         source: "scraped",
       },
-      sectorMap
+      sectorMap,
+      syncedAt
     );
   });
 }
