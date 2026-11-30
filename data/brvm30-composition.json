@@ -1,6 +1,6 @@
 {
-  "avis": "191-2026",
-  "date": "2026-07-01",
+  "avis": "289-2026",
+  "date": "2026-10-01",
   "title": "Nouvelle composition de l'indice BRVM 30",
   "stocks": [
     {
@@ -136,18 +136,6 @@
       "sector": "Industriels"
     },
     {
-      "symbol": "SEMC",
-      "name": "Eviosys Packaging Siem Côte d'Ivoire",
-      "country": "ci",
-      "sector": "Industriels"
-    },
-    {
-      "symbol": "NEIC",
-      "name": "NEI-CEDA Côte d'Ivoire",
-      "country": "ci",
-      "sector": "Consommation Discrétionnaire"
-    },
-    {
       "symbol": "ORAC",
       "name": "Orange Côte d'Ivoire",
       "country": "ci",
@@ -160,20 +148,8 @@
       "sector": "Services Financiers"
     },
     {
-      "symbol": "STAC",
-      "name": "Société d'Etudes et de Travaux pour l'Afrique (SETAO CI)",
-      "country": "ci",
-      "sector": "Industriels"
-    },
-    {
       "symbol": "STBC",
       "name": "Société Ivoirienne de Tabacs (SITAB CI)",
-      "country": "ci",
-      "sector": "Consommation de Base"
-    },
-    {
-      "symbol": "SCRC",
-      "name": "Sucrivoire Côte d'Ivoire",
       "country": "ci",
       "sector": "Consommation de Base"
     },
@@ -182,6 +158,30 @@
       "name": "Uniwax Côte d'Ivoire",
       "country": "ci",
       "sector": "Consommation Discrétionnaire"
+    },
+    {
+      "symbol": "LNBB",
+      "name": "Loterie Nationale du Bénin",
+      "country": "bj",
+      "sector": "Consommation Discrétionnaire"
+    },
+    {
+      "symbol": "ONTBF",
+      "name": "Onatel Burkina Faso",
+      "country": "bf",
+      "sector": "Télécommunications"
+    },
+    {
+      "symbol": "SHEC",
+      "name": "Vivo Energy Côte d'Ivoire",
+      "country": "ci",
+      "sector": "Énergie"
+    },
+    {
+      "symbol": "SLBC",
+      "name": "Solibra Côte d'Ivoire",
+      "country": "ci",
+      "sector": "Consommation de Base"
     }
   ]
 }

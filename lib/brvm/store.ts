@@ -89,7 +89,10 @@ function getRedis(): Redis | null {
 
 /** Builds the initial stock collection from repository defaults. */
 function seedStocksFromDefaults(): StockData[] {
-  return DEFAULT_BRVM_30_STOCKS.map((s) => processStockDividends(s));
+  // Incoming stocks are seeded as "pending" with null market data (no invented price).
+  return DEFAULT_BRVM_30_STOCKS.map((s) =>
+    processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
+  );
 }
 
 /** Reads and parses a JSON seed file from supported runtime locations. */
@@ -141,7 +144,7 @@ function loadSeedState(): BrvmState {
   };
 }
 
-/** Reconciles a persisted state with the official BRVM 30 composition (Avis 191-2026). */
+/** Reconciles a persisted state with the official BRVM 30 composition (Avis 289-2026). */
 export function reconcileState(stored: BrvmState): BrvmState {
   const seedStocks = seedStocksFromDefaults();
   const seedMap = new Map(seedStocks.map((s) => [s.symbol, s]));

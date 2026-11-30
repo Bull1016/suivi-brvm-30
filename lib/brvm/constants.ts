@@ -5,12 +5,14 @@ type SeedStock = {
   name: string;
   symbol: string;
   country: string;
-  currentPrice: number;
-  high: number;
-  low: number;
-  variation: number;
+  currentPrice: number | null;
+  high: number | null;
+  low: number | null;
+  variation: number | null;
   sector?: string;
   dividends: DividendHistory[];
+  /** "pending" for an incoming stock with no market data yet (no price, no dividends). */
+  source?: "pending";
 };
 
 export const BRVM_SECTORS: Record<number, string> = {
@@ -23,8 +25,8 @@ export const BRVM_SECTORS: Record<number, string> = {
   200: "Télécommunications"
 };
 
-/** Version of the BRVM 30 composition shipped with the repository (avis n°191-2026). */
-export const REPOSITORY_COMPOSITION_VERSION = "191-2026";
+/** Version of the BRVM 30 composition shipped with the repository (avis n°289-2026). */
+export const REPOSITORY_COMPOSITION_VERSION = "289-2026";
 
 /** Sectors accepted when validating a composition extracted from an official avis. */
 export const BRVM_30_SECTOR_NAMES: string[] = Object.values(BRVM_SECTORS);
@@ -48,7 +50,7 @@ export const DEFAULT_SYMBOL_SECTOR_MAP: Record<string, string> = Object.fromEntr
   composition.stocks.map((s) => [s.symbol, s.sector])
 );
 
-// Master Fallback Dataset of the BRVM 30 stocks (Avis BRVM n°191-2026 au 01/07/2026)
+// Master Fallback Dataset of the BRVM 30 stocks (Avis BRVM n°289-2026 au 01/10/2026)
 export const DEFAULT_BRVM_30_STOCKS: SeedStock[] = [
   {
     name: "Sonatel Sénégal",
@@ -425,40 +427,6 @@ export const DEFAULT_BRVM_30_STOCKS: SeedStock[] = [
     ]
   },
   {
-    name: "Eviosys Packaging Siem Côte d'Ivoire",
-    symbol: "SEMC",
-    country: "ci",
-    currentPrice: 1495,
-    high: 1515,
-    low: 1495,
-    variation: -1.64,
-    sector: "Industriels",
-    dividends: [
-      { year: 2025, amount: 0, paid: false },
-      { year: 2024, amount: 0, paid: false },
-      { year: 2023, amount: 0, paid: false },
-      { year: 2022, amount: 0, paid: false },
-      { year: 2021, amount: 0, paid: false }
-    ]
-  },
-  {
-    name: "NEI-CEDA Côte d'Ivoire",
-    symbol: "NEIC",
-    country: "ci",
-    currentPrice: 2400,
-    high: 2400,
-    low: 2400,
-    variation: 0.42,
-    sector: "Consommation Discrétionnaire",
-    dividends: [
-      { year: 2025, amount: 140.39, paid: true },
-      { year: 2024, amount: 0, paid: false },
-      { year: 2023, amount: 81.78, paid: true },
-      { year: 2022, amount: 35.25, paid: true },
-      { year: 2021, amount: 0, paid: false }
-    ]
-  },
-  {
     name: "Orange Côte d'Ivoire",
     symbol: "ORAC",
     country: "ci",
@@ -487,23 +455,6 @@ export const DEFAULT_BRVM_30_STOCKS: SeedStock[] = [
     dividends: []
   },
   {
-    name: "Société d'Etudes et de Travaux pour l'Afrique (SETAO CI)",
-    symbol: "STAC",
-    country: "ci",
-    currentPrice: 2000,
-    high: 2000,
-    low: 2000,
-    variation: -4.08,
-    sector: "Industriels",
-    dividends: [
-      { year: 2025, amount: 0, paid: false },
-      { year: 2024, amount: 0, paid: false },
-      { year: 2023, amount: 0, paid: false },
-      { year: 2022, amount: 0, paid: false },
-      { year: 2021, amount: 66.15, paid: true }
-    ]
-  },
-  {
     name: "Société Ivoirienne de Tabacs (SITAB CI)",
     symbol: "STBC",
     country: "ci",
@@ -518,23 +469,6 @@ export const DEFAULT_BRVM_30_STOCKS: SeedStock[] = [
       { year: 2023, amount: 675, paid: true },
       { year: 2022, amount: 540, paid: true },
       { year: 2021, amount: 445, paid: true }
-    ]
-  },
-  {
-    name: "Sucrivoire Côte d'Ivoire",
-    symbol: "SCRC",
-    country: "ci",
-    currentPrice: 3100,
-    high: 3100,
-    low: 3100,
-    variation: 0.0,
-    sector: "Consommation de Base",
-    dividends: [
-      { year: 2025, amount: 0, paid: false },
-      { year: 2024, amount: 0, paid: false },
-      { year: 2023, amount: 0, paid: false },
-      { year: 2022, amount: 0, paid: false },
-      { year: 2021, amount: 0, paid: false }
     ]
   },
   {
@@ -553,5 +487,53 @@ export const DEFAULT_BRVM_30_STOCKS: SeedStock[] = [
       { year: 2022, amount: 0, paid: false },
       { year: 2021, amount: 60.75, paid: true }
     ]
+  },
+  {
+    name: "Loterie Nationale du Bénin",
+    symbol: "LNBB",
+    country: "bj",
+    currentPrice: null,
+    high: null,
+    low: null,
+    variation: null,
+    sector: "Consommation Discrétionnaire",
+    dividends: [],
+    source: "pending"
+  },
+  {
+    name: "Onatel Burkina Faso",
+    symbol: "ONTBF",
+    country: "bf",
+    currentPrice: null,
+    high: null,
+    low: null,
+    variation: null,
+    sector: "Télécommunications",
+    dividends: [],
+    source: "pending"
+  },
+  {
+    name: "Vivo Energy Côte d'Ivoire",
+    symbol: "SHEC",
+    country: "ci",
+    currentPrice: null,
+    high: null,
+    low: null,
+    variation: null,
+    sector: "Énergie",
+    dividends: [],
+    source: "pending"
+  },
+  {
+    name: "Solibra Côte d'Ivoire",
+    symbol: "SLBC",
+    country: "ci",
+    currentPrice: null,
+    high: null,
+    low: null,
+    variation: null,
+    sector: "Consommation de Base",
+    dividends: [],
+    source: "pending"
   }
 ];
