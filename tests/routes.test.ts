@@ -152,6 +152,42 @@ describe("Vercel adapter", () => {
     expect(mocked.syncQuotations).toHaveBeenCalledTimes(1);
   });
 
+  it("reads the request body lazily, inside the error handling (Vercel parses it on access)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mocked.syncQuotations.mockResolvedValue({ status: 200, body: { success: true } } as never);
+    /** Request whose body getter throws like Vercel's parser on malformed JSON. */
+    const withInvalidJson = (overrides: Partial<AdapterRequest>) => {
+      const req = fakeRequest(overrides);
+      Object.defineProperty(req, "body", {
+        get() {
+          throw Object.assign(new Error("Invalid JSON"), { statusCode: 400 });
+        },
+      });
+      return req;
+    };
+
+    // A route that ignores the body never triggers parsing.
+    const sync = fakeResponse();
+    await toVercelHandler("/api/brvm30/sync")(withInvalidJson({ method: "POST" }), sync);
+    expect(sync.statusCode).toBe(200);
+
+    // Auth is checked before the body is read.
+    const unauthorized = fakeResponse();
+    await toVercelHandler("/api/brvm30/confirm-composition")(withInvalidJson({ method: "POST" }), unauthorized);
+    expect(unauthorized.statusCode).toBe(401);
+
+    // A parsing failure in a route that reads the body is caught: generic 500, no raw error.
+    const confirm = fakeResponse();
+    await toVercelHandler("/api/brvm30/confirm-composition")(
+      withInvalidJson({ method: "POST", headers: { authorization: "Bearer admin-token" } }),
+      confirm
+    );
+    expect(confirm.statusCode).toBe(500);
+    expect(confirm.body).toMatchObject({ success: false, message: "Erreur lors de la confirmation de la composition." });
+    expect(mocked.confirmComposition).not.toHaveBeenCalled();
+  });
+
   it("refuses the cron secret on the operator route", async () => {
     const res = fakeResponse();
     await toVercelHandler("/api/brvm30/confirm-composition")(

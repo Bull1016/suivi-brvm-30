@@ -122,7 +122,17 @@ export function toVercelHandler(path: string): VercelRouteHandler {
       params[name] = query[name] ?? "";
       delete query[name];
     }
-    await executeRoute(route, req, res, { params, query, body: req.body, ip: getCallerIp(req, "vercel") });
+    const ctx: RouteContext = {
+      params,
+      query,
+      ip: getCallerIp(req, "vercel"),
+      // Vercel parses the body lazily and throws on invalid JSON: read it only when a route
+      // uses it, inside executeRoute's error handling, after the rate limit and auth checks.
+      get body() {
+        return req.body;
+      },
+    };
+    await executeRoute(route, req, res, ctx);
   };
   return Object.assign(handler, { routePath: path });
 }
