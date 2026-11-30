@@ -1,4 +1,3 @@
-import { processStockDividends } from "./process.js";
 import {
   fetchBRVMSectors,
   mergeScrapedQuotes,
@@ -14,9 +13,11 @@ import {
   saveDescription,
   saveSectorMap,
   saveState,
+  saveStockDividends,
   setDivCursor,
   StateLockBusyError,
   withStateLock,
+  withStockLock,
 } from "./store.js";
 import { generateCompanyDescription, analyzeBulletinWithGemini } from "./gemini.js";
 import {
@@ -52,14 +53,6 @@ export async function listStocks() {
 export async function confirmComposition(id: string) {
   const result = await confirmCompositionUpdate(id);
   return result;
-}
-
-/**
- * Source of a stock after a dividend sync: a stock stays "pending" until a quotation
- * has been scraped for it, since dividends alone do not give it a price.
- */
-function sourceAfterDividendSync(stock: StockData): StockData["source"] {
-  return stock.source === "pending" ? "pending" : "scraped";
 }
 
 /** Response returned when the state lock stays held by another writer. */
@@ -201,37 +194,29 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   }
 
   try {
-    return await withStateLock("dividends", async () => {
-      const state = await getState();
-      const stockIndex = state.stocks.findIndex((s) => s.symbol.toUpperCase() === target);
-      if (stockIndex === -1) {
-        return {
-          status: 404 as const,
-          body: { success: false, message: "Action non trouvée." },
-        };
-      }
-      const sectorMap = await getSectorMap();
-      const updatedStock = processStockDividends(
-        { ...state.stocks[stockIndex], dividends, source: sourceAfterDividendSync(state.stocks[stockIndex]) },
-        sectorMap,
-        new Date().toISOString()
-      );
-      const stocks = [...state.stocks];
-      stocks[stockIndex] = updatedStock;
-      await saveState({ ...state, stocks });
-      return {
-        status: 200 as const,
-        body: {
-          success: true,
-          message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
-          stock: updatedStock,
-        },
-      };
-    });
+    // Only this stock's dividend field is written: market data and other stocks are untouched.
+    // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
+    await withStockLock(stock.symbol, () => saveStockDividends(stock.symbol, dividends, new Date().toISOString()));
   } catch (error) {
     if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
     throw error;
   }
+
+  const updatedStock = (await getState()).stocks.find((s) => s.symbol === stock.symbol);
+  if (!updatedStock) {
+    return {
+      status: 404 as const,
+      body: { success: false, message: "Action non trouvée." },
+    };
+  }
+  return {
+    status: 200 as const,
+    body: {
+      success: true,
+      message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
+      stock: updatedStock,
+    },
+  };
 }
 
 /** Refreshes a cursor-based batch of stock dividend histories. */
@@ -254,25 +239,18 @@ export async function syncDividendsBatch(batchSize = 2) {
     }
   }
 
-  return withStateLock("dividends", async () => {
-    const state = await getState();
-    const sectorMap = await getSectorMap();
-    const updatedAt = new Date().toISOString();
-    const updated: string[] = [];
-    const stocks = state.stocks.map((stock) => {
-      const dividends = scraped.get(stock.symbol);
-      if (!dividends) return stock;
-      updated.push(stock.symbol);
-      return processStockDividends(
-        { ...stock, dividends, source: sourceAfterDividendSync(stock) },
-        sectorMap,
-        updatedAt
-      );
-    });
-    await saveState({ ...state, stocks });
-    await setDivCursor(nextCursor);
-    return { success: true, updated, cursor: nextCursor };
-  });
+  const updatedAt = new Date().toISOString();
+  const updated: string[] = [];
+  for (const [symbol, dividends] of scraped) {
+    try {
+      await withStockLock(symbol, () => saveStockDividends(symbol, dividends, updatedAt));
+      updated.push(symbol);
+    } catch (error) {
+      console.error(`Dividend batch save failed for ${symbol}:`, error);
+    }
+  }
+  await setDivCursor(nextCursor);
+  return { success: true, updated, cursor: nextCursor };
 }
 
 /** Returns a cached, AI-generated, or fallback company description. Checks rate limit ONLY on cache miss. */

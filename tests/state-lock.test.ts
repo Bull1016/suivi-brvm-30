@@ -22,8 +22,29 @@ const fakeRedis = vi.hoisted(() => {
         data.set(key, structuredClone(value));
         return "OK";
       }
-      async del(key: string) {
-        return data.delete(key) ? 1 : 0;
+      async del(...keys: string[]) {
+        return keys.filter((key) => data.delete(key)).length;
+      }
+      async hset(key: string, fields: Record<string, unknown>) {
+        const hash = (data.get(key) as Record<string, unknown> | undefined) ?? {};
+        data.set(key, { ...hash, ...structuredClone(fields) });
+        return Object.keys(fields).length;
+      }
+      async hgetall(key: string) {
+        return data.has(key) ? structuredClone(data.get(key)) : null;
+      }
+      pipeline() {
+        const calls: (() => Promise<unknown>)[] = [];
+        const pipeline = {
+          hset: (key: string, fields: Record<string, unknown>) => (calls.push(() => this.hset(key, fields)), pipeline),
+          hgetall: (key: string) => (calls.push(() => this.hgetall(key)), pipeline),
+          exec: async () => {
+            const results = [];
+            for (const call of calls) results.push(await call());
+            return results;
+          },
+        };
+        return pipeline;
       }
       async eval(_script: string, keys: string[], args: string[]) {
         // Mirrors RELEASE_LOCK_SCRIPT: delete only when the token matches.
@@ -76,7 +97,7 @@ describe("State lock (audit A-02)", () => {
     const { store } = await load();
     const result = await store.withStateLock("quotations", async () => {
       await store.updateCompositionControl({ lastCompositionCheckUrl: "https://www.brvm.org/a.pdf" });
-      return store.withStateLock("dividends", async () => "nested");
+      return store.withStateLock("composition", async () => "nested");
     });
     expect(result).toBe("nested");
     expect((await store.getState()).lastCompositionCheckUrl).toBe("https://www.brvm.org/a.pdf");
@@ -86,10 +107,10 @@ describe("State lock (audit A-02)", () => {
     const { store } = await load();
     const hold = deferred();
 
-    const dividends = store.withStateLock("dividends", () => hold.promise);
+    const composition = store.withStateLock("composition", () => hold.promise);
     expect(await store.isSyncing()).toBe(false);
     hold.resolve();
-    await dividends;
+    await composition;
 
     const hold2 = deferred();
     const quotations = store.withStateLock("quotations", () => hold2.promise);
@@ -114,11 +135,11 @@ describe("State lock (audit A-02)", () => {
     await first;
   });
 
-  it("waits for a briefly held lock, then writes", async () => {
+  it("waits for a briefly held stock lock, then writes", async () => {
     const { store, service } = await load();
     vi.stubGlobal("fetch", vi.fn(async () => new Response(cotationHtml, { status: 200 })));
     const hold = deferred();
-    const holder = store.withStateLock("quotations", () => hold.promise);
+    const holder = store.withStockLock("SNTS", () => hold.promise);
     setTimeout(hold.resolve, 300);
 
     const result = await service.syncDividendsForSymbol("SNTS");
@@ -221,7 +242,7 @@ describe("State lock on Redis (audit A-02)", () => {
 
   it("never releases a lock that now belongs to another holder", async () => {
     const { store } = await load();
-    await store.withStateLock("dividends", async () => {
+    await store.withStateLock("composition", async () => {
       // Our lock expired and another instance took it meanwhile.
       fakeRedis.data.set("brvm:syncing", "quotations:other-instance");
     });
@@ -241,5 +262,171 @@ describe("State lock on Redis (audit A-02)", () => {
     const state = await store.getState();
     expect(state.stocks).toHaveLength(30);
     expect(fakeRedis.data.has("brvm:state")).toBe(false);
+  });
+});
+
+const DIVIDENDS = [
+  { year: 2025, amount: 1200, paid: true },
+  { year: 2024, amount: 1100, paid: true },
+];
+
+/** Builds a valid candidate: the repository composition with its first stock replaced. */
+async function candidateReplacingFirstStock() {
+  const { BRVM_30_COMPOSITION } = await import("../lib/brvm/constants");
+  const [removed, ...kept] = BRVM_30_COMPOSITION.stocks;
+  const entrant = { symbol: "NEWX", name: "Nouvelle Entreprise", country: "ci", sector: removed.sector };
+  return {
+    removed: removed.symbol,
+    kept: kept[0].symbol,
+    candidate: {
+      id: "candidate-1",
+      url: "https://www.brvm.org/avis-999.pdf",
+      avis: "999-2026",
+      date: "2027-01-01",
+      archivedPdfUrl: "https://www.brvm.org/avis-999.pdf",
+      stocks: [...kept, entrant],
+    },
+  };
+}
+
+describe("Per-stock records (Sprint 3)", () => {
+  it("refuses saveStockDividends outside the stock lock", async () => {
+    const { store } = await load();
+    await store.getState();
+    await expect(store.saveStockDividends("SNTS", DIVIDENDS, "2026-12-01T00:00:00.000Z")).rejects.toThrow("withStockLock");
+  });
+
+  it("never lets a quotation write and a dividend write of the same stock overwrite each other", async () => {
+    const { store } = await load();
+    // The quotation sync reads the state before the dividend write lands...
+    const before = await store.getState();
+    await store.withStockLock("SNTS", () => store.saveStockDividends("SNTS", DIVIDENDS, "2026-12-01T10:00:00.000Z"));
+    // ...then saves its (stale) view of the stocks with a new price.
+    await store.withStateLock("quotations", () =>
+      store.saveState({
+        ...before,
+        stocks: before.stocks.map((s) => (s.symbol === "SNTS" ? { ...s, currentPrice: 12345, dividends: [] } : s)),
+      })
+    );
+
+    const snts = (await store.getState()).stocks.find((s) => s.symbol === "SNTS");
+    expect(snts?.currentPrice).toBe(12345);
+    expect(snts?.dividends).toEqual(DIVIDENDS);
+    expect((snts?.lastUpdated ?? "") >= "2026-12-01T10:00:00.000Z").toBe(true);
+  });
+
+  it("lets dividend writes run while a quotation sync or another stock holds its lock", async () => {
+    const { store } = await load();
+    await store.getState();
+    const holdQuotations = deferred();
+    const holdOther = deferred();
+    const quotations = store.withStateLock("quotations", () => holdQuotations.promise);
+    const other = store.withStockLock("ORAC", () => holdOther.promise);
+
+    await store.withStockLock("SNTS", () => store.saveStockDividends("SNTS", DIVIDENDS, "2026-12-01T00:00:00.000Z"));
+
+    holdQuotations.resolve();
+    holdOther.resolve();
+    await Promise.all([quotations, other]);
+    expect((await store.getState()).stocks.find((s) => s.symbol === "SNTS")?.dividends).toEqual(DIVIDENDS);
+  });
+
+  it("answers 409 when the same stock stays locked", async () => {
+    vi.useFakeTimers();
+    const { store, service } = await load();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(cotationHtml, { status: 200 })));
+    await store.getState();
+    const hold = deferred();
+    const holder = store.withStockLock("SNTS", () => hold.promise);
+
+    const pending = service.syncDividendsForSymbol("SNTS");
+    await vi.advanceTimersByTimeAsync(5100);
+    expect((await pending).status).toBe(409);
+    hold.resolve();
+    await holder;
+  });
+});
+
+describe("Per-stock records on Redis (Sprint 3)", () => {
+  beforeEach(() => {
+    vi.doMock("@upstash/redis", () => ({ Redis: fakeRedis.Redis }));
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://fake.upstash.io");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "fake");
+    fakeRedis.data.clear();
+  });
+
+  afterEach(() => {
+    vi.doUnmock("@upstash/redis");
+  });
+
+  it("migrates the legacy brvm:state document, then deletes it", async () => {
+    const { store } = await load();
+    const legacy = store.buildSeedState(null);
+    legacy.lastSync = "2026-11-30T01:00:00.000Z";
+    legacy.lastCompositionCheckUrl = "https://www.brvm.org/a.pdf";
+    legacy.stocks[0] = { ...legacy.stocks[0], currentPrice: 2500, high: 2600, low: 2400, variation: 1.5, source: "scraped", lastUpdated: "2026-11-30T01:00:00.000Z", dividends: DIVIDENDS };
+    fakeRedis.data.set("brvm:state", structuredClone(legacy));
+
+    const state = await store.getState();
+
+    expect(fakeRedis.data.has("brvm:state")).toBe(false);
+    expect(fakeRedis.data.has("brvm:meta")).toBe(true);
+    expect([...fakeRedis.data.keys()].filter((k) => k.startsWith("brvm:stock:"))).toHaveLength(30);
+    expect(state.lastSync).toBe(legacy.lastSync);
+    expect(state.lastCompositionCheckUrl).toBe(legacy.lastCompositionCheckUrl);
+    expect(state.stocks.map((s) => s.symbol)).toEqual(legacy.stocks.map((s) => s.symbol));
+    expect(state.stocks[0]).toMatchObject({
+      currentPrice: 2500,
+      high: 2600,
+      low: 2400,
+      variation: 1.5,
+      source: "scraped",
+      lastUpdated: "2026-11-30T01:00:00.000Z",
+      dividends: DIVIDENDS,
+    });
+    expect(state.stocks[1]).toMatchObject({ currentPrice: null, source: "pending", dividends: [] });
+
+    // Second access: nothing left to migrate, same state, no rewrite of the metadata.
+    const meta = fakeRedis.data.get("brvm:meta");
+    expect(await store.getState()).toEqual(state);
+    expect(fakeRedis.data.get("brvm:meta")).toBe(meta);
+  });
+
+  it("seeds the per-stock model when nothing is stored", async () => {
+    const { store } = await load();
+    const state = await store.getState();
+    expect(state.stocks).toHaveLength(30);
+    expect(fakeRedis.data.has("brvm:meta")).toBe(true);
+    expect(fakeRedis.data.has(store.stockKey(state.stocks[0].symbol))).toBe(true);
+  });
+
+  it("ignores a stock record that is not in the composition", async () => {
+    const { store } = await load();
+    await store.getState();
+    fakeRedis.data.set("brvm:stock:ZZZZ", { quote: { currentPrice: 1, source: "scraped" } });
+    expect((await store.getState()).stocks.some((s) => s.symbol === "ZZZZ")).toBe(false);
+  });
+
+  it("confirms a composition: leavers deleted, entrants pending, kept dividends intact", async () => {
+    const { store } = await load();
+    const { confirmCompositionUpdate } = await import("../lib/brvm/composition-watch");
+    await store.getState();
+    const { removed, kept, candidate } = await candidateReplacingFirstStock();
+    await store.withStockLock(kept, () => store.saveStockDividends(kept, DIVIDENDS, "2026-12-01T00:00:00.000Z"));
+    await store.updateCompositionControl({ pendingComposition: candidate });
+
+    const result = await confirmCompositionUpdate(candidate.id);
+
+    expect(result.status).toBe(200);
+    const state = await store.getState();
+    expect(state.compositionVersion).toBe("999-2026");
+    expect(state.stocks.some((s) => s.symbol === removed)).toBe(false);
+    expect(fakeRedis.data.has(store.stockKey(removed))).toBe(false);
+    expect(state.stocks.find((s) => s.symbol === "NEWX")).toMatchObject({
+      currentPrice: null,
+      dividends: [],
+      source: "pending",
+    });
+    expect(state.stocks.find((s) => s.symbol === kept)?.dividends).toEqual(DIVIDENDS);
   });
 });
