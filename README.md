@@ -1,6 +1,6 @@
 # Bull Investment Tracker — Suivi de l'Indice BRVM 30
 
-**Bull Investment Tracker** est une application web moderne conçue pour suivre et analyser les performances des 30 entreprises de l'indice officiel **BRVM 30** (conformément à l'**Avis BRVM n°191-2026** du 1er juillet 2026, disponible dans `docs/avis-191-2026.pdf`). L'interface adopte un style néobrutaliste à fort contraste et intègre des fonctionnalités d'analyse financière automatisée par intelligence artificielle.
+**Bull Investment Tracker** est une application web moderne conçue pour suivre et analyser les performances des 30 entreprises de l'indice officiel **BRVM 30** (conformément à l'**Avis BRVM n°289-2026** du 1er octobre 2026, disponible dans `docs/avis-289-2026.pdf`). L'interface adopte un style néobrutaliste à fort contraste et intègre des fonctionnalités d'analyse financière automatisée par intelligence artificielle.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### Suivi des Cotations (BRVM 30)
 - Récupération et synchronisation des cours et variations via scraping structuré (**Cheerio**) de **Sika Finance**.
-- Composition officielle de 30 titres alignée sur l'**Avis n°191-2026** (30 symboles réconciliés, source de référence dans `data/brvm30-composition.json`).
+- Composition officielle de 30 titres alignée sur l'**Avis n°289-2026** (30 symboles réconciliés, source de référence dans `data/brvm30-composition.json`).
 - Tableau filtrable, responsive et triable par symbole, entreprise, secteur, prix et variation.
 - Drapeau SVG du pays affiché devant le nom de chaque entreprise (🇸🇳, 🇨🇮, 🇧🇫, 🇧🇯, 🇹🇬, 🇲🇱, 🇳🇪).
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
@@ -53,7 +53,7 @@
 ### Structure
 
 ```
-docs/                                # Documents officiels (avis-191-2026.pdf)
+docs/                                # Documents officiels (avis-191-2026.pdf, avis-289-2026.pdf)
 data/                                # Configuration de référence (brvm30-composition.json, seed)
 lib/brvm/                            # Logique métier (scrape, Redis, Gemini, process)
 src/                                 # Interface React + composants
@@ -80,8 +80,8 @@ Créez un fichier `.env` :
 PORT=3000
 GEMINI_API_KEY=votre_cle_api_gemini_ici
 GEMINI_MODEL=gemini-3.6-flash
-BRVM_30_URL=https://www.sikafinance.com/docs/brvm-30-composition-de-l-indice-brvm-30.pdf
-BRVM_30_AVIS_URL=https://www.brvm.org/sites/default/files/avis-191-2026.pdf
+BRVM_30_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
+BRVM_30_AVIS_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
 COMPOSITION_RETRY_DELAY_SECONDS=3600
 KV_REST_API_URL=
 KV_REST_API_TOKEN=
