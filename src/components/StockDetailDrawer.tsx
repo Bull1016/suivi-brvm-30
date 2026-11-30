@@ -9,7 +9,7 @@ import {
   Clock
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import type { StockData } from "@/lib/brvm/types";
+import type { BulletinSource, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import { formatPrice, formatVariation } from "../utils/formatters";
 
@@ -17,7 +17,8 @@ interface StockDetailDrawerProps {
   selectedStock: StockData | null;
   onClose: () => void;
   companyDescription: string | null;
-  companyDescriptionSource: string | null;
+  /** Web sources backing the description; a description is never shown without one (audit M-06). */
+  companyDescriptionSources: BulletinSource[];
   isFetchingDescription: boolean;
   isUpdatingDividends: boolean;
   dividendUpdateMsg: string | null;
@@ -29,7 +30,7 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
   selectedStock,
   onClose,
   companyDescription,
-  companyDescriptionSource,
+  companyDescriptionSources,
   isFetchingDescription,
   isUpdatingDividends,
   dividendUpdateMsg,
@@ -322,7 +323,7 @@ formatVariation(selectedStock.variation)
                   <h4 className="text-xs text-[#141414]/70 font-bold uppercase tracking-wider font-mono">
                     Description de l'entreprise
                   </h4>
-                  {companyDescriptionSource === "ai-generation" && (
+                  {!isFetchingDescription && companyDescription && companyDescriptionSources.length > 0 && (
                     <span className="text-xs bg-purple-100 text-purple-900 border border-purple-700 font-mono font-bold px-2 py-0.5">
                       Généré par IA — peut contenir des erreurs
                     </span>
@@ -334,9 +335,33 @@ formatVariation(selectedStock.variation)
                     <span className="font-mono text-xs">Génération de la description par l'IA…</span>
                   </div>
                 ) : companyDescription ? (
-                  <p className="text-[#141414] font-sans leading-relaxed text-xs whitespace-pre-line">
-                    {companyDescription}
-                  </p>
+                  <>
+                    <p className="text-[#141414] font-sans leading-relaxed text-xs whitespace-pre-line">
+                      {companyDescription}
+                    </p>
+                    {companyDescriptionSources.length > 0 && (
+                      <div className="mt-3 pt-2 border-t border-[#141414]/20">
+                        <p className="text-xs text-[#141414]/70 font-bold uppercase tracking-wider font-mono mb-1">
+                          Sources
+                        </p>
+                        <ul className="space-y-1" aria-label="Sources de la description">
+                          {companyDescriptionSources.map((source) => (
+                            <li key={source.uri}>
+                              <a
+                                href={source.uri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-emerald-800 underline underline-offset-2 hover:text-emerald-950 break-all"
+                              >
+                                <span>{source.title}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <p className="text-[#141414]/70 font-mono py-1 text-xs">
                     Aucune description disponible pour cette entreprise.

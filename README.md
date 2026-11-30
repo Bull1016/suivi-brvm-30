@@ -32,7 +32,7 @@
 - Recherche Google Grounding pour enrichir l'analyse avec des sources en temps réel.
 
 ### Intelligence Artificielle & Sécurité
-- **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`), mises en cache.
+- **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** ; les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
 - **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
 
 ---
@@ -154,6 +154,12 @@ Après le premier déploiement du Sprint 2, purger une fois les caches écrits s
 
 ```bash
 npm run cache:purge -- --legacy --bulletins
+```
+
+Après le premier déploiement du Sprint 3, supprimer une fois les descriptions non sourcées mises en cache auparavant (elles ne sont plus lues) :
+
+```bash
+npm run cache:purge -- --legacy-descriptions
 ```
 
 En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).

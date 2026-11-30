@@ -15,6 +15,7 @@ import type {
   BrvmState,
   BulletinAnalysis,
   BulletinItem,
+  CompanyDescription,
   CompositionEntry,
   DividendHistory,
   PendingComposition,
@@ -35,9 +36,13 @@ const KEY_DIV_CURSOR = "brvm:div-cursor";
 
 /** Redis keys of the AI and bulletin caches, shared with scripts/purge-cache.ts (audit M-05). */
 export const CACHE_KEYS = {
-  /** One key per company description, "SYMB.pays". */
-  description: (key: string) => `brvm:description:${key}`,
-  descriptionPattern: "brvm:description:*",
+  /** One key per sourced company description, "SYMB.pays" (format v2, Sprint 3, audit M-06). */
+  description: (key: string) => `brvm:description:v2:${key}`,
+  descriptionPattern: "brvm:description:v2:*",
+  /** Unsourced descriptions (string) cached before Sprint 3; removed by `cache:purge --legacy-descriptions`. */
+  legacyDescription: (key: string) => `brvm:description:${key}`,
+  legacyDescriptionPattern: "brvm:description:*",
+  legacyDescriptionPrefixV2: "brvm:description:v2:",
   /** Hash used before Sprint 2, without expiration; removed by `cache:purge --legacy`. */
   legacyDescriptions: "brvm:descriptions",
   /** One key per bulletin analysis, "AAAAMMJJ". */
@@ -98,8 +103,7 @@ const COMPOSITION_CONTROL_FIELDS = [
 /** In-memory cache entry with the same lifetime as its Redis counterpart. */
 type Expiring<T> = { value: T; expiresAt: number };
 
-let seedDescriptions: Record<string, string> | null = null;
-const memoryDescriptions = new Map<string, Expiring<string>>();
+const memoryDescriptions = new Map<string, Expiring<CompanyDescription>>();
 let memorySectors: Record<string, string> | null = null;
 let memoryDivCursor = 0;
 const memoryBulletins = new Map<string, Expiring<BulletinAnalysis>>();
@@ -270,11 +274,6 @@ export function reconcileState(stored: BrvmState): BrvmState {
     },
     stored
   );
-}
-
-/** Loads repository-provided company descriptions for the in-memory cache. */
-function loadSeedDescriptions(): Record<string, string> {
-  return readJsonFile<Record<string, string>>("data/company_descriptions.json") ?? {};
 }
 
 /** Aligns a stored state on the repository rules; returns null when nothing has to change. */
@@ -725,29 +724,21 @@ export async function saveSectorMap(map: Record<string, string>): Promise<void> 
   }
 }
 
-/**
- * Returns a cached company description by its normalized key ("SYMB.pays"). A description
- * shipped in data/company_descriptions.json is cached again (30 days) on first read.
- */
-export async function getDescription(key: string): Promise<string | null> {
+/** Returns a cached, sourced company description by its normalized key ("SYMB.pays"). */
+export async function getDescription(key: string): Promise<CompanyDescription | null> {
   const redis = getRedis();
   if (redis) {
-    const fromRedis = await redis.get<string>(CACHE_KEYS.description(key));
+    const fromRedis = await redis.get<CompanyDescription>(CACHE_KEYS.description(key));
     if (fromRedis) return fromRedis;
   }
-
-  const fromMemory = readExpiring(memoryDescriptions, key);
-  if (fromMemory) return fromMemory;
-
-  seedDescriptions ??= loadSeedDescriptions();
-  const seeded = seedDescriptions[key];
-  if (!seeded) return null;
-  await saveDescription(key, seeded);
-  return seeded;
+  return readExpiring(memoryDescriptions, key);
 }
 
-/** Saves a company description to memory and Redis, both expiring after 30 days. */
-export async function saveDescription(key: string, description: string): Promise<void> {
+/** Saves a sourced company description to memory and Redis, both expiring after 30 days. */
+export async function saveDescription(key: string, description: CompanyDescription): Promise<void> {
+  if (description.sources.length === 0) {
+    throw new Error("Une description sans source ne doit pas être mise en cache.");
+  }
   writeExpiring(memoryDescriptions, key, description, DESCRIPTION_TTL_SECONDS);
   const redis = getRedis();
   if (redis) {

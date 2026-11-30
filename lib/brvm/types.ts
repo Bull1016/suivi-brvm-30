@@ -82,6 +82,14 @@ export interface BulletinSource {
   uri: string;
 }
 
+/** Company description generated with Google Search grounding; never stored without a source (audit M-06). */
+export interface CompanyDescription {
+  description: string;
+  sources: BulletinSource[];
+  /** ISO timestamp of the generation. */
+  generatedAt: string;
+}
+
 export interface BulletinAnalysis {
   analysis: string;
   sources: BulletinSource[];

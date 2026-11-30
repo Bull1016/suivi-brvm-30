@@ -71,7 +71,7 @@ export default function App() {
   );
   const {
     description: companyDescription,
-    source: companyDescriptionSource,
+    sources: companyDescriptionSources,
     isFetching: isFetchingDescription,
   } = useCompanyDescription(selectedStock?.symbol ?? null, selectedStock?.country ?? null);
 
@@ -192,7 +192,7 @@ export default function App() {
         selectedStock={selectedStock}
         onClose={closeStockDrawer}
         companyDescription={companyDescription}
-        companyDescriptionSource={companyDescriptionSource}
+        companyDescriptionSources={companyDescriptionSources}
         isFetchingDescription={isFetchingDescription}
         isUpdatingDividends={selectedDividendUpdate?.updating ?? false}
         dividendUpdateMsg={selectedDividendUpdate?.message ?? null}

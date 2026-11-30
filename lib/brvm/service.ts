@@ -290,7 +290,7 @@ export async function syncDividendsBatch(
   return { success: true, updated, cursor: nextCursor };
 }
 
-/** Returns a cached, AI-generated, or fallback company description. Checks rate limit ONLY on cache miss. */
+/** Returns a cached or freshly generated sourced company description, or none (audit M-06). Checks rate limit ONLY on cache miss. */
 export async function companyDescription(symbol: string, country: string, callerIp?: string) {
   const targetSymbol = symbol.toUpperCase();
   const targetCountry = country.toLowerCase();
@@ -317,7 +317,8 @@ export async function companyDescription(symbol: string, country: string, caller
       status: 200 as const,
       body: {
         success: true,
-        description: cached,
+        description: cached.description,
+        sources: cached.sources,
         source: "cache",
       },
     };
@@ -334,29 +335,32 @@ export async function companyDescription(symbol: string, country: string, caller
     }
   }
 
-  let finalDescription = "";
-  let source = "fallback";
   try {
     const generated = await generateCompanyDescription(stock.name, targetSymbol, targetCountry);
     if (generated) {
-      finalDescription = generated;
-      source = "ai-generation";
+      await saveDescription(cacheKey, { ...generated, generatedAt: new Date().toISOString() });
+      return {
+        status: 200 as const,
+        body: {
+          success: true,
+          description: generated.description,
+          sources: generated.sources,
+          source: "ai-generation",
+        },
+      };
     }
   } catch (error) {
     console.error(`Gemini description generation failed for ${targetSymbol}:`, error);
   }
 
-  if (!finalDescription) {
-    finalDescription = `Aucune description détaillée n'est actuellement disponible en ligne pour l'entreprise ${stock.name} (${targetSymbol}). Il s'agit d'une entreprise majeure cotée à la BRVM représentant le secteur ${stock.sector}.`;
-  } else {
-    await saveDescription(cacheKey, finalDescription);
-  }
+  // No sourced description (no model, no text or no web source): nothing is shown nor cached.
   return {
     status: 200 as const,
     body: {
       success: true,
-      description: finalDescription,
-      source,
+      description: null,
+      sources: [],
+      source: "none",
     },
   };
 }
