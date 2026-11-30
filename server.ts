@@ -18,10 +18,9 @@ app.set("trust proxy",
     : false,
 );
 
-app.use(express.json());
-
 // Same routes, auth, rate limits and error format as the Vercel functions (lib/brvm/routes.ts).
-mountExpressRoutes(app);
+// JSON bodies are parsed only by the routes that read one.
+mountExpressRoutes(app, express.json());
 
 async function startServer() {
   warnIfRedisMissingInProduction();

@@ -271,22 +271,23 @@ describe("getCallerIp", () => {
 describe("Express adapter", () => {
   it("registers exactly the method/path pairs of the table", () => {
     const app = express();
-    mountExpressRoutes(app);
+    mountExpressRoutes(app, express.json());
     const stack = (app as unknown as { _router: { stack: { route?: { path: string; methods: Record<string, boolean> } }[] } })
       ._router.stack;
     const registered = stack
-      // app.all() (the 405 fallback) registers every method on its layer: keep single-method layers.
-      .filter((layer) => layer.route && Object.keys(layer.route.methods).length === 1)
+      // app.all() (the 405 fallback) registers every method on its layer, app.head() rejects HEAD:
+      // keep the single-method GET/POST layers.
+      .filter((layer) => layer.route && Object.keys(layer.route.methods).length === 1 && !layer.route.methods.head)
       .flatMap((layer) => Object.keys(layer.route!.methods).map((m) => `${m.toUpperCase()} ${layer.route!.path}`))
       .sort();
     expect(registered).toEqual(ROUTES.map((r) => `${r.method} ${r.path}`).sort());
   });
 
-  it("serves the cron routes locally with the same auth and 405 as Vercel", async () => {
+  it("serves the cron routes locally with the same auth, 405 and HEAD handling as Vercel", async () => {
     mocked.syncDividendsBatch.mockResolvedValue({ success: true, updated: ["SNTS"], cursor: 2 });
+    mocked.confirmComposition.mockResolvedValue({ status: 200, body: { success: true, message: "ok" } } as never);
     const app = express();
-    app.use(express.json());
-    mountExpressRoutes(app);
+    mountExpressRoutes(app, express.json());
     const server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
@@ -301,6 +302,28 @@ describe("Express adapter", () => {
       const wrongMethod = await fetch(`${base}/api/brvm30/stocks`, { method: "POST" });
       expect(wrongMethod.status).toBe(405);
       expect(wrongMethod.headers.get("allow")).toBe("GET");
+
+      // The method is checked before any body parsing, and HEAD is refused like on Vercel.
+      const malformed = await fetch(`${base}/api/brvm30/stocks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{not json",
+      });
+      expect(malformed.status).toBe(405);
+      expect(malformed.headers.get("allow")).toBe("GET");
+      const head = await fetch(`${base}/api/brvm30/stocks`, { method: "HEAD" });
+      expect(head.status).toBe(405);
+      expect(head.headers.get("allow")).toBe("GET");
+      expect(mocked.listStocks).not.toHaveBeenCalled();
+
+      // The confirmation route still receives its parsed JSON body.
+      const confirm = await fetch(`${base}/api/brvm30/confirm-composition`, {
+        method: "POST",
+        headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ id: " cand-1 " }),
+      });
+      expect(confirm.status).toBe(200);
+      expect(mocked.confirmComposition).toHaveBeenCalledWith("cand-1");
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     }

@@ -49,6 +49,8 @@ export type RouteDefinition = {
   cacheControl?: string;
   /** Generic message returned on an unexpected error (audit M-03). */
   errorMessage: string;
+  /** The route reads a JSON body; Express parses bodies for these routes only. */
+  readsBody?: boolean;
   handle: (ctx: RouteContext) => Promise<RouteResult>;
 };
 
@@ -110,6 +112,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: "admin",
     rateLimit: { profile: "confirm", message: "Trop de tentatives. Réessayez dans 15 minutes." },
     errorMessage: "Erreur lors de la confirmation de la composition.",
+    readsBody: true,
     handle: async ({ body }) => {
       const rawId = (body as { id?: unknown } | null | undefined)?.id;
       return confirmComposition(typeof rawId === "string" ? rawId.trim() : "");

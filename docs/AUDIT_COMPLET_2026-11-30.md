@@ -245,7 +245,7 @@ Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les
 | `brvm:description:<SYMB.pays>` | string | Description d'entreprise (IA ou seed) | **30 j** (Sprint 2) |
 | `brvm:descriptions` | hash | Ancien format, sans expiration : à supprimer avec `npm run cache:purge -- --legacy` | aucun |
 | `brvm:div-cursor` | number | Position du lot de dividendes | aucun |
-| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **30 j** (Sprint 2) |
+| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **30 j** (Sprint 2) ; les analyses écrites avant le Sprint 2 n'ont pas d'expiration : à supprimer avec `npm run cache:purge -- --bulletins` |
 | `brvm:bulletins` | JSON | Liste des 30 derniers BOC + date de scraping, partagée entre instances | **1 h** (Sprint 2) |
 | `ratelimit:<profil>:*` | — | Fenêtres glissantes, un limiteur par profil (`sync`, `divs`, `desc`, `boc` : 10/min ; `confirm` : 5/15 min), sans analytics | gérées par la lib |
 
@@ -628,8 +628,10 @@ Depuis le Sprint 2 (M-05), les caches IA se purgent sans la console, avec les va
 npm run cache:purge -- --bulletin 20261127     # une analyse de BOC erronée
 npm run cache:purge -- --description SNTS.sn   # une description erronée
 npm run cache:purge -- --descriptions --bulletins --bulletin-list
-npm run cache:purge -- --legacy                # une fois après le déploiement du Sprint 2
+npm run cache:purge -- --legacy --bulletins    # une fois après le déploiement du Sprint 2
 ```
+
+Après le déploiement du Sprint 2, cette commande unique est **obligatoire** : `--legacy` supprime l'ancien hash des descriptions, et `--bulletins` les analyses de BOC écrites sans expiration avant le Sprint 2 (même clé `brvm:bulletin:<AAAAMMJJ>`, que le TTL ne rattrape pas). Les analyses supprimées sont régénérées à la demande, sous rate limit.
 
 Une description présente dans `data/company_descriptions.json` est remise en cache à la lecture suivante : pour la corriger, modifier aussi ce fichier.
 

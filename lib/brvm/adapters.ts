@@ -1,4 +1,4 @@
-import type { Express, Request as ExpressRequest } from "express";
+import type { Express, Request as ExpressRequest, RequestHandler } from "express";
 import { internalError } from "./errors.js";
 import {
   checkRateLimit,
@@ -137,11 +137,21 @@ export function toVercelHandler(path: string): VercelRouteHandler {
   return Object.assign(handler, { routePath: path });
 }
 
-/** Registers every route of the table on the Express app, plus a 405 for other methods. */
-export function mountExpressRoutes(app: Express): void {
+/**
+ * Registers every route of the table on the Express app, plus a 405 for other methods.
+ * `jsonParser` (express.json()) runs only on routes that read a body, after the method
+ * matched: an unsupported method or a route without body never parses it, as on Vercel.
+ * HEAD is answered 405 like on Vercel, instead of Express running the GET handler.
+ */
+export function mountExpressRoutes(app: Express, jsonParser: RequestHandler): void {
+  const allowedMethods = (path: string) => ROUTES.filter((route) => route.path === path).map((route) => route.method);
+  for (const path of new Set(ROUTES.map((route) => route.path))) {
+    app.head(path, (_req, res) => methodNotAllowed(res, allowedMethods(path)));
+  }
   for (const route of ROUTES) {
     const register = route.method === "GET" ? app.get.bind(app) : app.post.bind(app);
-    register(route.path, async (req: ExpressRequest, res) => {
+    const parsers = route.readsBody ? [jsonParser] : [];
+    register(route.path, ...parsers, async (req: ExpressRequest, res) => {
       await executeRoute(route, req, res, {
         params: { ...req.params },
         query: toStringRecord(req.query as Record<string, unknown>),
@@ -151,7 +161,6 @@ export function mountExpressRoutes(app: Express): void {
     });
   }
   for (const path of new Set(ROUTES.map((route) => route.path))) {
-    const allowed = ROUTES.filter((route) => route.path === path).map((route) => route.method);
-    app.all(path, (_req, res) => methodNotAllowed(res, allowed));
+    app.all(path, (_req, res) => methodNotAllowed(res, allowedMethods(path)));
   }
 }

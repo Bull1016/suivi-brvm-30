@@ -150,6 +150,7 @@ async function runQuotationSync() {
         lastSync,
         isSyncing: false,
         brvm30Url: brvm30Url(),
+        compositionVersion: state.compositionVersion,
         compositionUpdate: compositionUpdate ?? null,
       },
     };

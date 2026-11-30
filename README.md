@@ -143,7 +143,18 @@ Les deux routes existent aussi sur le serveur Express local (même table de rout
 curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/brvm30/sync
 ```
 
-Pour ajouter ou modifier une route, éditer uniquement `lib/brvm/routes.ts` ; pour une nouvelle route Vercel, créer en plus le fichier `api/…` d'une ligne (`export default toVercelHandler("<chemin>")`). Le test `tests/routes.test.ts` vérifie que les deux restent alignés.
+Les routes sont déclarées dans `lib/brvm/routes.ts`. Chaque chemin a en plus un fichier Vercel d'une ligne dans `api/` (`export default toVercelHandler("<chemin>")`), placé selon le chemin (`:symbol` → `[symbol].ts`) :
+- **nouveau chemin** : ajouter la route dans `routes.ts` et créer le fichier `api/…` correspondant ;
+- **chemin modifié** : modifier `routes.ts`, puis déplacer ou renommer le fichier `api/…` et mettre à jour le chemin passé à `toVercelHandler` ;
+- **dernière méthode d'un chemin supprimée** : supprimer aussi son fichier `api/…` (une méthode supprimée parmi d'autres ne demande que `routes.ts`).
+
+Le test `tests/routes.test.ts` vérifie que `api/` et `routes.ts` restent alignés.
+
+Après le premier déploiement du Sprint 2, purger une fois les caches écrits sans expiration (ancien hash des descriptions et analyses de BOC) :
+
+```bash
+npm run cache:purge -- --legacy --bulletins
+```
 
 En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
 
