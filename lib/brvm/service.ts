@@ -167,7 +167,7 @@ async function runQuotationSync() {
 /** Refreshes and persists dividend history for one stock symbol. */
 export async function syncDividendsForSymbol(symbol: string, callerIp?: string) {
   if (callerIp) {
-    const allowed = await checkRateLimit(`divs:${callerIp}`);
+    const allowed = await checkRateLimit("divs", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,
@@ -309,7 +309,7 @@ export async function companyDescription(symbol: string, country: string, caller
 
   // Rate limit checked only on cache miss before calling Gemini AI
   if (callerIp) {
-    const allowed = await checkRateLimit(`desc:${callerIp}`);
+    const allowed = await checkRateLimit("desc", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,
@@ -403,7 +403,7 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
 
   // Rate limit checked only on cache miss before calling Gemini AI
   if (callerIp) {
-    const allowed = await checkRateLimit(`boc:${callerIp}`);
+    const allowed = await checkRateLimit("boc", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,

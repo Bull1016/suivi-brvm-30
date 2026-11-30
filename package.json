@@ -12,7 +12,8 @@
     "start": "NODE_ENV=production tsx server.ts",
     "test": "vitest run",
     "lint": "tsc --noEmit",
-    "lint:eslint": "eslint ."
+    "lint:eslint": "eslint .",
+    "cache:purge": "tsx scripts/purge-cache.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

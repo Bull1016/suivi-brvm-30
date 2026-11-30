@@ -242,10 +242,12 @@ Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les
 | `brvm:state` | JSON | `BrvmState` complet : 30 titres + `lastSync` + métadonnées de composition | aucun |
 | `brvm:syncing` | string `"1"` | Verrou de synchro | 90 s |
 | `brvm:sectors` | JSON | Carte symbole → secteur (scrapée) | aucun |
-| `brvm:descriptions` | hash | `SYMB.pays` → description | aucun |
+| `brvm:description:<SYMB.pays>` | string | Description d'entreprise (IA ou seed) | **30 j** (Sprint 2) |
+| `brvm:descriptions` | hash | Ancien format, sans expiration : à supprimer avec `npm run cache:purge -- --legacy` | aucun |
 | `brvm:div-cursor` | number | Position du lot de dividendes | aucun |
-| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **aucun** (permanent) |
-| clés `@upstash/ratelimit` | — | Fenêtres glissantes (+ analytics activées) | gérées par la lib |
+| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **30 j** (Sprint 2) |
+| `brvm:bulletins` | JSON | Liste des 30 derniers BOC + date de scraping, partagée entre instances | **1 h** (Sprint 2) |
+| `ratelimit:<profil>:*` | — | Fenêtres glissantes, un limiteur par profil (`sync`, `divs`, `desc`, `boc` : 10/min ; `confirm` : 5/15 min), sans analytics | gérées par la lib |
 
 ### 6.2 Modèle `BrvmState` (`lib/brvm/types.ts`)
 
@@ -616,7 +618,18 @@ Depuis le Sprint 2 (M-02), ces routes existent aussi en local : remplacer `https
 3. Si Sika a changé ses colonnes, ajuster les index dans `scrapeSikaQuotes` **et** enregistrer la nouvelle page en fixture de test.
 
 ### 12.5 Inspecter / réinitialiser Redis
-Depuis la console Upstash : `GET brvm:state`, `DEL brvm:syncing` (verrou bloqué), `DEL brvm:bulletin:AAAAMMJJ` (analyse erronée), `HDEL brvm:descriptions SYMB.pays`. Supprimer `brvm:state` force un réensemencement depuis `data/stocks_cache.json`.
+Depuis la console Upstash : `GET brvm:state`, `DEL brvm:syncing` (verrou bloqué). Supprimer `brvm:state` force un réensemencement depuis `data/stocks_cache.json`.
+
+Depuis le Sprint 2 (M-05), les caches IA se purgent sans la console, avec les variables Redis dans l'environnement ou `.env` :
+
+```bash
+npm run cache:purge -- --bulletin 20261127     # une analyse de BOC erronée
+npm run cache:purge -- --description SNTS.sn   # une description erronée
+npm run cache:purge -- --descriptions --bulletins --bulletin-list
+npm run cache:purge -- --legacy                # une fois après le déploiement du Sprint 2
+```
+
+Une description présente dans `data/company_descriptions.json` est remise en cache à la lecture suivante : pour la corriger, modifier aussi ce fichier.
 
 ### 12.6 Conventions observées
 - Code et identifiants en anglais, messages utilisateur et commentaires métier en français.

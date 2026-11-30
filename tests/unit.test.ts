@@ -371,13 +371,13 @@ describe("BRVM Unit Tests", () => {
 
     // Key 1: 10 calls allowed
     for (let i = 0; i < 10; i++) {
-      expect(await checkRateLimit(testKey1, 10)).toBe(true);
+      expect(await checkRateLimit("desc", testKey1)).toBe(true);
     }
     // 11th call denied
-    expect(await checkRateLimit(testKey1, 10)).toBe(false);
+    expect(await checkRateLimit("desc", testKey1)).toBe(false);
 
     // Key 2 is independent and still allowed
-    expect(await checkRateLimit(testKey2, 10)).toBe(true);
+    expect(await checkRateLimit("desc", testKey2)).toBe(true);
   });
 
   it("mergeScrapedQuotes updates matching stock quotes accurately", () => {

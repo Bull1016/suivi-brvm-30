@@ -1,5 +1,6 @@
 import type { BulletinItem } from "./types.js";
 import { SCRAPE_HEADERS } from "./constants.js";
+import { BULLETIN_LIST_TTL_SECONDS, getCachedBulletinList, saveCachedBulletinList } from "./store.js";
 
 const BULLETIN_PAGES = [
   "https://www.brvm.org/fr/bulletins-officiels-de-la-cote",
@@ -7,7 +8,10 @@ const BULLETIN_PAGES = [
   "https://www.brvm.org/fr/bulletins",
 ];
 
+/** First-level cache of this instance; Redis (brvm:bulletins) is shared between instances. */
 let bulletinsCache: { data: BulletinItem[]; expiresAt: number } | null = null;
+
+const BULLETIN_LIST_TTL_MS = BULLETIN_LIST_TTL_SECONDS * 1000;
 
 /** Resolves a bulletin link against the BRVM website. */
 function absoluteUrl(href: string): string {
@@ -69,12 +73,31 @@ export function validateBulletinUrlForDateCode(url: string, dateCode: string): b
   }
 }
 
-/** Scrapes and returns the 30 most recent official BRVM bulletins. Caches results for 1 hour. */
+/** Reads the bulletin list shared in Redis; a Redis failure only means scraping again. */
+async function readSharedBulletinList(now: number): Promise<BulletinItem[] | null> {
+  try {
+    const shared = await getCachedBulletinList();
+    if (!shared?.data?.length || now >= shared.fetchedAt + BULLETIN_LIST_TTL_MS) return null;
+    bulletinsCache = { data: shared.data, expiresAt: shared.fetchedAt + BULLETIN_LIST_TTL_MS };
+    return shared.data;
+  } catch (error) {
+    console.error("Could not read the cached bulletin list:", error);
+    return null;
+  }
+}
+
+/**
+ * Returns the 30 most recent official BRVM bulletins. Served from this instance's cache,
+ * then from Redis (1 hour), and scraped only when both are missing or expired.
+ */
 export async function scrapeOfficialBulletins(): Promise<BulletinItem[]> {
   const now = Date.now();
   if (bulletinsCache && now < bulletinsCache.expiresAt) {
     return bulletinsCache.data;
   }
+
+  const shared = await readSharedBulletinList(now);
+  if (shared) return shared;
 
   const found = new Map<string, BulletinItem>();
   let anyPageSucceeded = false;
@@ -130,7 +153,10 @@ export async function scrapeOfficialBulletins(): Promise<BulletinItem[]> {
 
   if (found.size > 0) {
     const list = [...found.values()].sort((a, b) => b.dateCode.localeCompare(a.dateCode)).slice(0, 30);
-    bulletinsCache = { data: list, expiresAt: now + 3600 * 1000 };
+    bulletinsCache = { data: list, expiresAt: now + BULLETIN_LIST_TTL_MS };
+    await saveCachedBulletinList({ data: list, fetchedAt: now }).catch((error) => {
+      console.error("Could not cache the bulletin list:", error);
+    });
     return list;
   }
 

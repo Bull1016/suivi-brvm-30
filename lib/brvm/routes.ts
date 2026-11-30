@@ -8,6 +8,7 @@ import {
   syncDividendsForSymbol,
   syncQuotations,
 } from "./service.js";
+import type { RateLimitProfile } from "./http.js";
 
 /** HTTP methods used by the API. */
 export type HttpMethod = "GET" | "POST";
@@ -31,7 +32,7 @@ export type RouteResult = { status: number; body: unknown };
  * cache miss (descriptions, bulletin analyses) or per symbol stay inside the services.
  */
 export type RouteRateLimit = {
-  profile: "sync" | "confirm";
+  profile: RateLimitProfile;
   /** Message of the 429 response. */
   message: string;
 };

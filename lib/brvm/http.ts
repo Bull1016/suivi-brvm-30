@@ -1,10 +1,51 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { Ratelimit } from "@upstash/ratelimit";
+import { Ratelimit, type Duration } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
 type HeaderMap = Record<string, string | string[] | undefined>;
 
-let ratelimitInstance: Ratelimit | null | undefined = undefined;
+/** Upstash credentials, under the Upstash or Vercel KV variable names. */
+function redisCredentials(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
+let redisWarningEmitted = false;
+
+/**
+ * Logs once when production runs without Redis: state, locks, caches and rate limits then
+ * stay in memory, per instance (audit M-04). The application keeps running.
+ */
+export function warnIfRedisMissingInProduction(): void {
+  if (redisWarningEmitted || process.env.NODE_ENV !== "production" || redisCredentials()) return;
+  redisWarningEmitted = true;
+  console.warn(
+    "Redis (Upstash) is not configured in production: state, locks, caches and rate limits " +
+      "are kept in memory, per instance. Set UPSTASH_REDIS_REST_URL/TOKEN (or KV_REST_API_URL/TOKEN)."
+  );
+}
+
+/** Limit of one rate limit profile; `window` is the same duration in Upstash notation. */
+type RateLimitConfig = { maxRequests: number; windowMs: number; window: Duration };
+
+/** Rate limit profiles (audit M-04): each one has its own limit and its own counters. */
+export const RATE_LIMIT_PROFILES = {
+  /** "Actualiser" button (POST /api/brvm30/sync). */
+  sync: { maxRequests: 10, windowMs: 60_000, window: "1 m" },
+  /** Manual dividend resynchronization of one stock. */
+  divs: { maxRequests: 10, windowMs: 60_000, window: "1 m" },
+  /** Company description generation, on cache miss only. */
+  desc: { maxRequests: 10, windowMs: 60_000, window: "1 m" },
+  /** Bulletin (BOC) analysis, on cache miss only. */
+  boc: { maxRequests: 10, windowMs: 60_000, window: "1 m" },
+  /** Operator composition confirmation, against token guessing. */
+  confirm: { maxRequests: 5, windowMs: 15 * 60_000, window: "15 m" },
+} as const satisfies Record<string, RateLimitConfig>;
+
+export type RateLimitProfile = keyof typeof RATE_LIMIT_PROFILES;
+
+const upstashLimiters = new Map<RateLimitProfile, Ratelimit | null>();
 const memoryRateLimitMap = new Map<string, { count: number; resetAt: number }>();
 let memoryRateLimitCleanupTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -20,22 +61,55 @@ function startMemoryRateLimitCleanup(): void {
   memoryRateLimitCleanupTimer.unref?.();
 }
 
-function getRateLimiter(): Ratelimit | null {
-  if (ratelimitInstance !== undefined) return ratelimitInstance;
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+/** Returns the Upstash limiter of a profile, created on first use; null without Redis. */
+function getUpstashLimiter(profile: RateLimitProfile): Ratelimit | null {
+  if (upstashLimiters.has(profile)) return upstashLimiters.get(profile) ?? null;
+  const credentials = redisCredentials();
+  const config = RATE_LIMIT_PROFILES[profile];
+  const limiter = credentials
+    ? new Ratelimit({
+        redis: new Redis(credentials),
+        limiter: Ratelimit.slidingWindow(config.maxRequests, config.window),
+        prefix: `ratelimit:${profile}`,
+        analytics: false,
+      })
+    : null;
+  upstashLimiters.set(profile, limiter);
+  return limiter;
+}
 
-  if (url && token) {
-    const redis = new Redis({ url, token });
-    ratelimitInstance = new Ratelimit({
-      redis,
-      limiter: Ratelimit.slidingWindow(10, "1 m"),
-      analytics: true,
-    });
-    return ratelimitInstance;
+/** Counts one request in the in-memory fallback window of a profile. */
+function checkMemoryRateLimit(key: string, config: RateLimitConfig): boolean {
+  const now = Date.now();
+  startMemoryRateLimitCleanup();
+  const record = memoryRateLimitMap.get(key);
+  if (!record || now >= record.resetAt) {
+    memoryRateLimitMap.set(key, { count: 1, resetAt: now + config.windowMs });
+    return true;
   }
-  ratelimitInstance = null;
-  return null;
+  if (record.count >= config.maxRequests) return false;
+  record.count += 1;
+  return true;
+}
+
+/**
+ * Checks the rate limit of a profile for one caller (key "<profile>:<ip>"). Uses Upstash
+ * when configured, with the profile's own limit; falls back to memory on error or without Redis.
+ */
+export async function checkRateLimit(profile: RateLimitProfile, callerIp?: string): Promise<boolean> {
+  const key = `${profile}:${callerIp || "127.0.0.1"}`;
+  const config = RATE_LIMIT_PROFILES[profile];
+
+  const limiter = getUpstashLimiter(profile);
+  if (limiter) {
+    try {
+      const { success } = await limiter.limit(key);
+      return success;
+    } catch (e) {
+      console.error(`Upstash ratelimit error (${profile}), falling back to memory:`, e);
+    }
+  }
+  return checkMemoryRateLimit(key, config);
 }
 
 /** Reads the first string value for a case-insensitive request header. */
@@ -91,70 +165,4 @@ export function isCronAuthorized(req: { method?: string; headers?: HeaderMap }):
 /** Checks whether a request carries the operator token (ADMIN_TOKEN), distinct from CRON_SECRET. */
 export function isAdminAuthorized(req: { headers?: HeaderMap }): boolean {
   return bearerMatches(headerValue(req.headers, "authorization"), process.env.ADMIN_TOKEN);
-}
-
-/** Attempts allowed on the operator confirmation route per caller and window. */
-export const CONFIRM_RATE_LIMIT = { maxRequests: 5, windowMs: 15 * 60 * 1000 } as const;
-
-let confirmLimiterInstance: Ratelimit | null | undefined = undefined;
-
-/** Dedicated Upstash limiter: the shared one is fixed at 10 / min (audit M-04). */
-function getConfirmRateLimiter(): Ratelimit | null {
-  if (confirmLimiterInstance !== undefined) return confirmLimiterInstance;
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  confirmLimiterInstance =
-    url && token
-      ? new Ratelimit({
-          redis: new Redis({ url, token }),
-          limiter: Ratelimit.slidingWindow(CONFIRM_RATE_LIMIT.maxRequests, "15 m"),
-          prefix: "ratelimit:confirm",
-        })
-      : null;
-  return confirmLimiterInstance;
-}
-
-/** Limits operator confirmation attempts (5 per 15 min per caller) against token guessing. */
-export async function checkConfirmRateLimit(callerIp?: string): Promise<boolean> {
-  const key = `confirm:${callerIp || "127.0.0.1"}`;
-  const limiter = getConfirmRateLimiter();
-  if (limiter) {
-    try {
-      const { success } = await limiter.limit(key);
-      return success;
-    } catch (e) {
-      console.error("Upstash confirm ratelimit error, falling back to memory:", e);
-    }
-  }
-  return checkRateLimit(key, CONFIRM_RATE_LIMIT.maxRequests, CONFIRM_RATE_LIMIT.windowMs);
-}
-
-/** Checks rate limits for sensitive endpoints (10 requests / minute per caller key). */
-export async function checkRateLimit(callerKey?: string, maxRequests = 10, windowMs = 60000): Promise<boolean> {
-  const limiterKey = callerKey || "127.0.0.1";
-
-  const limiter = getRateLimiter();
-  if (limiter) {
-    try {
-      const { success } = await limiter.limit(limiterKey);
-      return success;
-    } catch (e) {
-      console.error("Upstash ratelimit error, falling back to memory:", e);
-    }
-  }
-
-  const now = Date.now();
-  startMemoryRateLimitCleanup();
-  const record = memoryRateLimitMap.get(limiterKey);
-  if (!record || now >= record.resetAt) {
-    memoryRateLimitMap.set(limiterKey, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-
-  if (record.count >= maxRequests) {
-    return false;
-  }
-
-  record.count += 1;
-  return true;
 }

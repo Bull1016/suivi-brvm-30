@@ -3,6 +3,7 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { mountExpressRoutes } from "./lib/brvm/adapters.js";
+import { warnIfRedisMissingInProduction } from "./lib/brvm/http.js";
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
@@ -23,6 +24,7 @@ app.use(express.json());
 mountExpressRoutes(app);
 
 async function startServer() {
+  warnIfRedisMissingInProduction();
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
       server: { middlewareMode: true },

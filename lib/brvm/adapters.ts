@@ -1,13 +1,13 @@
 import type { Express, Request as ExpressRequest } from "express";
 import { internalError } from "./errors.js";
 import {
-  checkConfirmRateLimit,
   checkRateLimit,
   getCallerIp,
   isAdminAuthorized,
   isCronAuthorized,
+  warnIfRedisMissingInProduction,
 } from "./http.js";
-import { pathParamNames, ROUTES, type RouteContext, type RouteDefinition, type RouteRateLimit } from "./routes.js";
+import { pathParamNames, ROUTES, type RouteContext, type RouteDefinition } from "./routes.js";
 
 type HeaderMap = Record<string, string | string[] | undefined>;
 
@@ -51,11 +51,6 @@ function toStringRecord(query: Record<string, unknown> | undefined): Record<stri
   return result;
 }
 
-/** Applies the rate limit profile declared on a route. */
-function checkRouteRateLimit(rateLimit: RouteRateLimit, ip: string): Promise<boolean> {
-  return rateLimit.profile === "confirm" ? checkConfirmRateLimit(ip) : checkRateLimit(`${rateLimit.profile}:${ip}`);
-}
-
 /** Checks the bearer token required by a route. */
 function isAuthorized(auth: NonNullable<RouteDefinition["auth"]>, req: AdapterRequest): boolean {
   return auth === "admin" ? isAdminAuthorized(req) : isCronAuthorized(req);
@@ -77,8 +72,10 @@ export async function executeRoute(
   res: AdapterResponse,
   ctx: RouteContext
 ): Promise<void> {
+  // On Vercel there is no startup hook: the first request reports a missing Redis.
+  warnIfRedisMissingInProduction();
   try {
-    if (route.rateLimit && !(await checkRouteRateLimit(route.rateLimit, ctx.ip))) {
+    if (route.rateLimit && !(await checkRateLimit(route.rateLimit.profile, ctx.ip))) {
       return send(res, route, 429, { success: false, message: route.rateLimit.message });
     }
     if (route.auth && !isAuthorized(route.auth, req)) {

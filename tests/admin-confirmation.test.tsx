@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { checkConfirmRateLimit, isAdminAuthorized, isCronAuthorized } from "../lib/brvm/http";
+import { checkRateLimit, isAdminAuthorized, isCronAuthorized } from "../lib/brvm/http";
 import { CompositionUpdateBanner } from "../src/components/CompositionUpdateBanner";
 import { AdminPage } from "../src/components/AdminPage";
 import type { PendingComposition, StockData } from "../lib/brvm/types";
@@ -78,10 +78,10 @@ describe("Operator token (audit A-05)", () => {
   it("limits confirmation attempts to 5 per caller", async () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 200)}`;
     for (let i = 0; i < 5; i++) {
-      expect(await checkConfirmRateLimit(ip)).toBe(true);
+      expect(await checkRateLimit("confirm", ip)).toBe(true);
     }
-    expect(await checkConfirmRateLimit(ip)).toBe(false);
-    expect(await checkConfirmRateLimit("203.0.113.9")).toBe(true);
+    expect(await checkRateLimit("confirm", ip)).toBe(false);
+    expect(await checkRateLimit("confirm", "203.0.113.9")).toBe(true);
   });
 });
 
