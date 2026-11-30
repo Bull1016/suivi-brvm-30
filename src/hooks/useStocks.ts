@@ -3,11 +3,23 @@ import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/typ
 import { apiErrorMessage } from "../utils/api";
 import type { ShowStatus } from "./useStatusMessage";
 
-/** Polling interval while a quotation synchronization is running. */
+/** Delay between two polls while a quotation synchronization is running. */
 export const SYNC_POLL_INTERVAL_MS = 3000;
 
 /** How long the dividend resynchronization message stays visible. */
 const DIVIDEND_MESSAGE_MS = 4000;
+
+/** Dividend resynchronization state of one stock. */
+export type DividendUpdate = { updating: boolean; message: string | null };
+
+/** Reads a JSON body, or null when the response is not JSON. */
+async function readJson(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Stocks served by /api/brvm30/stocks, the "Actualiser" synchronization and the
@@ -23,11 +35,16 @@ export function useStocks(showStatus: ShowStatus) {
   const [compositionVersion, setCompositionVersion] = useState("");
   const [compositionUpdate, setCompositionUpdate] = useState<PendingComposition | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isUpdatingDividends, setIsUpdatingDividends] = useState(false);
-  const [dividendUpdateMsg, setDividendUpdateMsg] = useState<string | null>(null);
+  /** Dividend resynchronizations, kept per symbol so each drawer only shows its own. */
+  const [dividendUpdates, setDividendUpdates] = useState<Record<string, DividendUpdate>>({});
 
   const requestSequenceRef = useRef(0);
-  const dividendTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** True while the "Actualiser" POST is pending: a GET must not end the busy state. */
+  const localSyncRef = useRef(false);
+  /** False once unmounted: pending operations must not start follow-up work. */
+  const mountedRef = useRef(true);
+  const dividendTimeoutsRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const dividendInFlightRef = useRef(new Set<string>());
 
   const fetchStocks = useCallback(async () => {
     const requestSequence = ++requestSequenceRef.current;
@@ -35,17 +52,19 @@ export function useStocks(showStatus: ShowStatus) {
       setError(null);
       // Cache buster: bypasses stale proxy caches while polling (NEW-11, see audit M-09).
       const res = await fetch(`/api/brvm30/stocks?t=${Date.now()}`);
-      if (!res.ok) throw new Error("Erreur de récupération des données");
-      const data: BRVMResponse = await res.json();
+      const data = (await readJson(res)) as (BRVMResponse & { errorId?: string }) | null;
       if (requestSequence !== requestSequenceRef.current) return;
-      if (data.success) {
+      if (!data) {
+        setError("Impossible de contacter le serveur. Assurez-vous que l'application a démarré.");
+      } else if (res.ok && data.success) {
         setStocks(data.stocks);
         setLastSync(data.lastSync);
-        setIsSyncing(data.isSyncing);
+        setIsSyncing(localSyncRef.current || data.isSyncing);
         if (data.brvm30Url) setBrvm30Url(data.brvm30Url);
         setCompositionVersion(data.compositionVersion ?? "");
         setCompositionUpdate(data.compositionUpdate ?? null);
       } else {
+        // Keep the server message and its errorId (audit M-03).
         setError(apiErrorMessage(data, "Une erreur est survenue"));
       }
     } catch (err) {
@@ -63,6 +82,7 @@ export function useStocks(showStatus: ShowStatus) {
     if (isSyncing) return;
     // Any stocks response still in flight is now outdated.
     requestSequenceRef.current += 1;
+    localSyncRef.current = true;
     setIsSyncing(true);
     showStatus("Synchronisation des cotations avec Sika Finance…", "info");
 
@@ -70,71 +90,106 @@ export function useStocks(showStatus: ShowStatus) {
       const res = await fetch("/api/brvm30/sync", { method: "POST" });
       const data = await res.json();
       requestSequenceRef.current += 1;
+      localSyncRef.current = false;
       if (data.success) {
         if (Array.isArray(data.stocks)) setStocks(data.stocks);
         if (data.lastSync) setLastSync(data.lastSync);
+        if (typeof data.compositionVersion === "string") setCompositionVersion(data.compositionVersion);
         if (data.compositionUpdate !== undefined) {
           setCompositionUpdate(data.compositionUpdate ?? null);
         }
         setIsSyncing(false);
         showStatus("Mise à jour des cotations terminée avec succès !", "success");
+      } else if (res.status === 409) {
+        // Another synchronization holds the lock: the server state decides whether polling continues.
+        showStatus(apiErrorMessage(data, "La synchronisation est déjà en cours."), "info");
+        if (mountedRef.current) await fetchStocks();
       } else {
         setIsSyncing(false);
         showStatus(apiErrorMessage(data, "Échec de la synchronisation"), "error");
       }
     } catch {
       requestSequenceRef.current += 1;
+      localSyncRef.current = false;
       setIsSyncing(false);
       showStatus("Erreur lors de la tentative de synchronisation", "error");
     }
-  }, [isSyncing, showStatus]);
+  }, [isSyncing, showStatus, fetchStocks]);
 
   const syncStockDividends = useCallback(
     async (symbol: string) => {
-      if (isUpdatingDividends) return;
-      setIsUpdatingDividends(true);
-      setDividendUpdateMsg("Récupération en direct de l'historique des dividendes…");
-      if (dividendTimeoutRef.current) clearTimeout(dividendTimeoutRef.current);
+      if (dividendInFlightRef.current.has(symbol)) return;
+      dividendInFlightRef.current.add(symbol);
+      const setUpdate = (update: DividendUpdate) => setDividendUpdates((prev) => ({ ...prev, [symbol]: update }));
+      setUpdate({ updating: true, message: "Récupération en direct de l'historique des dividendes…" });
+      const pendingTimeout = dividendTimeoutsRef.current.get(symbol);
+      if (pendingTimeout) clearTimeout(pendingTimeout);
 
+      let message: string;
       try {
         const res = await fetch(`/api/brvm30/sync-dividends/${symbol}`, { method: "POST" });
         const data = await res.json();
         if (data.success) {
-          setDividendUpdateMsg("Historique des dividendes mis à jour avec succès !");
+          message = "Historique des dividendes mis à jour avec succès !";
           const updated: StockData | undefined = data.stock;
           if (updated) {
             setStocks((prev) => prev.map((s) => (s.symbol === updated.symbol ? updated : s)));
           }
-          await fetchStocks();
+          if (mountedRef.current) await fetchStocks();
         } else {
-          setDividendUpdateMsg(`Échec : ${apiErrorMessage(data, "erreur inconnue")}`);
+          message = `Échec : ${apiErrorMessage(data, "erreur inconnue")}`;
         }
       } catch {
-        setDividendUpdateMsg("Erreur réseau lors de la mise à jour.");
-      } finally {
-        setIsUpdatingDividends(false);
-        dividendTimeoutRef.current = setTimeout(() => setDividendUpdateMsg(null), DIVIDEND_MESSAGE_MS);
+        message = "Erreur réseau lors de la mise à jour.";
       }
+
+      dividendInFlightRef.current.delete(symbol);
+      if (!mountedRef.current) return;
+      setUpdate({ updating: false, message });
+      dividendTimeoutsRef.current.set(
+        symbol,
+        setTimeout(() => {
+          dividendTimeoutsRef.current.delete(symbol);
+          setDividendUpdates((prev) => {
+            const next = { ...prev };
+            delete next[symbol];
+            return next;
+          });
+        }, DIVIDEND_MESSAGE_MS)
+      );
     },
-    [isUpdatingDividends, fetchStocks]
+    [fetchStocks]
   );
 
   // Initial load; on unmount, pending responses are ignored and timers cleared.
   useEffect(() => {
+    mountedRef.current = true;
     void fetchStocks();
     const sequence = requestSequenceRef;
-    const dividendTimeout = dividendTimeoutRef;
+    const timeouts = dividendTimeoutsRef.current;
     return () => {
+      mountedRef.current = false;
       sequence.current += 1;
-      if (dividendTimeout.current) clearTimeout(dividendTimeout.current);
+      for (const timeout of timeouts.values()) clearTimeout(timeout);
+      timeouts.clear();
     };
   }, [fetchStocks]);
 
-  // Poll while a synchronization is running (started here or by another visitor).
+  // Poll while a synchronization is running (started here or by another visitor). The next
+  // poll is scheduled only once the previous request settled, so requests never overlap.
   useEffect(() => {
     if (!isSyncing) return;
-    const interval = setInterval(() => void fetchStocks(), SYNC_POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      await fetchStocks();
+      if (!cancelled) timer = setTimeout(poll, SYNC_POLL_INTERVAL_MS);
+    };
+    timer = setTimeout(poll, SYNC_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [isSyncing, fetchStocks]);
 
   return {
@@ -146,8 +201,7 @@ export function useStocks(showStatus: ShowStatus) {
     compositionVersion,
     compositionUpdate,
     error,
-    isUpdatingDividends,
-    dividendUpdateMsg,
+    dividendUpdates,
     fetchStocks,
     triggerSync,
     syncStockDividends,

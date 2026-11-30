@@ -46,8 +46,7 @@ export default function App() {
     compositionVersion,
     compositionUpdate,
     error,
-    isUpdatingDividends,
-    dividendUpdateMsg,
+    dividendUpdates,
     triggerSync,
     syncStockDividends,
   } = useStocks(showStatus);
@@ -75,6 +74,9 @@ export default function App() {
     source: companyDescriptionSource,
     isFetching: isFetchingDescription,
   } = useCompanyDescription(selectedStock?.symbol ?? null, selectedStock?.country ?? null);
+
+  // A dividend resynchronization stays attached to its stock: another drawer never shows it.
+  const selectedDividendUpdate = selectedStock ? dividendUpdates[selectedStock.symbol] : undefined;
 
   const selectStock = useCallback((stock: StockData) => setSelectedSymbol(stock.symbol), []);
   const closeStockDrawer = useCallback(() => setSelectedSymbol(null), []);
@@ -192,8 +194,8 @@ export default function App() {
         companyDescription={companyDescription}
         companyDescriptionSource={companyDescriptionSource}
         isFetchingDescription={isFetchingDescription}
-        isUpdatingDividends={isUpdatingDividends}
-        dividendUpdateMsg={dividendUpdateMsg}
+        isUpdatingDividends={selectedDividendUpdate?.updating ?? false}
+        dividendUpdateMsg={selectedDividendUpdate?.message ?? null}
         onSyncDividends={syncStockDividends}
         lastYear={lastYear}
       />

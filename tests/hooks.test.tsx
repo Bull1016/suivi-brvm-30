@@ -134,20 +134,121 @@ describe("useStocks (audit M-08)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("applies the stock returned by a dividend resynchronization", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+  it("applies the stock returned by a dividend resynchronization before the follow-up reload", async () => {
+    const followUp = deferredResponse();
+    let stocksCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
       if (url.startsWith("/api/brvm30/sync-dividends/")) {
-        return json({ success: true, stock: stock({ symbol: "SNTS", streak: 5 }) });
+        return Promise.resolve(json({ success: true, stock: stock({ symbol: "SNTS", streak: 5 }) }));
       }
-      return json(stocksBody([stock({ symbol: "SNTS", streak: fetchMock.mock.calls.length > 1 ? 5 : 0 })]));
+      stocksCalls += 1;
+      return stocksCalls === 1
+        ? Promise.resolve(json(stocksBody([stock({ symbol: "SNTS", streak: 0 }), stock({ symbol: "ORAC" })])))
+        : followUp.promise;
     });
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => useStocks(vi.fn()));
     await waitFor(() => expect(result.current.isLoadingStocks).toBe(false));
 
-    await act(() => result.current.syncStockDividends("SNTS"));
-    expect(result.current.stocks[0].streak).toBe(5);
-    expect(result.current.dividendUpdateMsg).toBe("Historique des dividendes mis à jour avec succès !");
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.syncStockDividends("SNTS");
+    });
+    // The POST answer is applied while the follow-up GET is still pending.
+    await waitFor(() => expect(result.current.stocks[0].streak).toBe(5));
+    expect(result.current.dividendUpdates.SNTS?.updating).toBe(true);
+    // State is attached to its symbol only.
+    expect(result.current.dividendUpdates.ORAC).toBeUndefined();
+
+    await act(async () => {
+      followUp.resolve(json(stocksBody([stock({ symbol: "SNTS", streak: 5 }), stock({ symbol: "ORAC" })])));
+      await done;
+    });
+    expect(result.current.dividendUpdates.SNTS).toEqual({
+      updating: false,
+      message: "Historique des dividendes mis à jour avec succès !",
+    });
+  });
+
+  it("starts no follow-up reload once unmounted during a dividend resynchronization", async () => {
+    const post = deferredResponse();
+    const fetchMock = vi.fn((url: string) =>
+      url.startsWith("/api/brvm30/sync-dividends/") ? post.promise : Promise.resolve(json(stocksBody([stock({ symbol: "SNTS" })])))
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { result, unmount } = renderHook(() => useStocks(vi.fn()));
+    await waitFor(() => expect(result.current.isLoadingStocks).toBe(false));
+
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.syncStockDividends("SNTS");
+    });
+    unmount();
+    post.resolve(json({ success: true, stock: stock({ symbol: "SNTS", streak: 5 }) }));
+    await done;
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/brvm30/stocks"))).toHaveLength(1);
+  });
+
+  it("keeps the busy state while the Actualiser request is pending, whatever a poll says", async () => {
+    vi.useFakeTimers();
+    const post = deferredResponse();
+    const fetchMock = vi.fn((url: string) =>
+      url === "/api/brvm30/sync" ? post.promise : Promise.resolve(json(stocksBody([stock({ symbol: "SNTS" })])))
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useStocks(vi.fn()));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.triggerSync();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(SYNC_POLL_INTERVAL_MS));
+    // A poll answered isSyncing: false, but the POST is still pending.
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/brvm30/stocks")).length).toBeGreaterThan(1);
+    expect(result.current.isSyncing).toBe(true);
+
+    await act(async () => {
+      post.resolve(json({ success: true, stocks: [stock({ symbol: "SNTS" })], lastSync: "x", compositionVersion: "300-2027" }));
+      await done;
+    });
+    expect(result.current.isSyncing).toBe(false);
+    // The composition label follows the synchronized stocks.
+    expect(result.current.compositionVersion).toBe("300-2027");
+  });
+
+  it("follows the server state when the synchronization lock is held elsewhere (409)", async () => {
+    const showStatus = vi.fn();
+    let stocksCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/brvm30/sync") return json({ success: false, message: "La synchronisation est déjà en cours." }, 409);
+      stocksCalls += 1;
+      return json(stocksBody([stock({ symbol: "SNTS" })], { isSyncing: stocksCalls > 1 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useStocks(showStatus));
+    await waitFor(() => expect(result.current.isLoadingStocks).toBe(false));
+
+    await act(() => result.current.triggerSync());
+    expect(showStatus).toHaveBeenLastCalledWith("La synchronisation est déjà en cours.", "info");
+    // The reload reported a running synchronization: the busy state (and polling) continues.
+    expect(result.current.isSyncing).toBe(true);
+  });
+
+  it("keeps the server message and reference when the stocks request fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json({ success: false, message: "Impossible de charger les cotations.", errorId: "0badc0de-0000-4000-8000-000000000000" }, 500)
+      )
+    );
+    const { result } = renderHook(() => useStocks(vi.fn()));
+    await waitFor(() => expect(result.current.isLoadingStocks).toBe(false));
+    expect(result.current.error).toBe("Impossible de charger les cotations. (réf. 0badc0de)");
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
+    await act(() => result.current.fetchStocks());
+    expect(result.current.error).toBe("Impossible de contacter le serveur. Assurez-vous que l'application a démarré.");
   });
 });
 
@@ -284,6 +385,13 @@ describe("useStockFilters (audit M-08, M-11)", () => {
     expect(result.current.stats.count).toBe(4);
     expect(result.current.stats.averageVariation).toBeCloseTo((1 - 2 + 3) / 3);
     expect(result.current.stats.dividendEligibleCount).toBe(2);
+  });
+
+  it("reports no average when no stock is quoted, and a measured 0 % otherwise", () => {
+    const pendingOnly = renderHook(() => useStockFilters([STOCKS[3]]));
+    expect(pendingOnly.result.current.stats.averageVariation).toBeNull();
+    const balanced = renderHook(() => useStockFilters([stock({ variation: 2 }), stock({ symbol: "Y", variation: -2 })]));
+    expect(balanced.result.current.stats.averageVariation).toBe(0);
   });
 
   it("sorts by variation descending by default, unknown values last", () => {

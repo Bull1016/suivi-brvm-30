@@ -81,12 +81,10 @@ export function useStockFilters(stocks: StockData[]) {
 
   // Summary stats for the bento cards
   const stats = useMemo(() => {
-    if (processedStocks.length === 0) {
-      return { count: 0, averageVariation: 0, dividendEligibleCount: 0 };
-    }
     // Average over quoted stocks only: a pending stock has no variation (null), not 0 %.
+    // null when no stock is quoted, so "no data" is never shown as a measured 0 %.
     const variations = processedStocks.map((s) => s.variation).filter((v): v is number => v !== null);
-    const averageVariation = variations.length ? variations.reduce((sum, v) => sum + v, 0) / variations.length : 0;
+    const averageVariation = variations.length ? variations.reduce((sum, v) => sum + v, 0) / variations.length : null;
     const dividendEligibleCount = processedStocks.filter((s) => s.streak >= REGULAR_PAYER_STREAK).length;
     return { count: processedStocks.length, averageVariation, dividendEligibleCount };
   }, [processedStocks]);
