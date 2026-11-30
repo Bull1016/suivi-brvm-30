@@ -1,7 +1,7 @@
 import React from "react";
 import { Search, X, SlidersHorizontal, Layers, RotateCcw } from "lucide-react";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
-import { StockData } from "../types";
+import type { StockData } from "@/lib/brvm/types";
 
 export interface FilterChipProps {
   label: string;

@@ -114,10 +114,7 @@ function getRedis(): Redis | null {
 /** Builds the initial stock collection from repository defaults. */
 function seedStocksFromDefaults(): StockData[] {
   // Every seeded stock is "pending" with null market data (no invented price).
-  // StockData does not model nullable prices yet (audit M-11), hence the explicit conversion.
-  return DEFAULT_BRVM_30_STOCKS.map((s) =>
-    processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
-  );
+  return DEFAULT_BRVM_30_STOCKS.map((s) => processStockDividends(s));
 }
 
 /** Reads and parses a JSON seed file from supported runtime locations. */

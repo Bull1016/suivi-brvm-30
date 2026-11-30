@@ -1,10 +1,20 @@
-export const formatPrice = (price: number): string => {
-  if (price === undefined || price === null || isNaN(price)) return "0 FCFA";
+/** Placeholder shown when a market value is unknown (pending stock, invalid number). */
+export const MISSING_VALUE = "—";
+
+/** Formats an FCFA amount; an unknown value is shown as "—", never as "0 FCFA". */
+export const formatPrice = (price: number | null | undefined): string => {
+  if (price === undefined || price === null || !Number.isFinite(price)) return MISSING_VALUE;
   const formatted = new Intl.NumberFormat("fr-FR", {
     minimumFractionDigits: price % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(price);
   return `${formatted} FCFA`;
+};
+
+/** Formats a daily variation with its sign ("+1.25%", "-0.40%", "0.00%"); unknown → "—". */
+export const formatVariation = (variation: number | null | undefined): string => {
+  if (variation === undefined || variation === null || !Number.isFinite(variation)) return MISSING_VALUE;
+  return `${variation > 0 ? "+" : ""}${variation.toFixed(2)}%`;
 };
 
 export const formatDate = (dateStr: string): string => {

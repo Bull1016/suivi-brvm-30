@@ -9,9 +9,9 @@ import {
   Clock
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { StockData } from "../types";
+import type { StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
-import { formatPrice } from "../utils/formatters";
+import { formatPrice, formatVariation } from "../utils/formatters";
 
 interface StockDetailDrawerProps {
   selectedStock: StockData | null;
@@ -195,9 +195,9 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
                   className={`text-sm font-mono font-bold px-3 py-1.5 border border-[#141414]/30 rounded-none ${
                     selectedStock.source === "pending"
                       ? "bg-sky-100 text-sky-900"
-                      : selectedStock.variation > 0
+                      : selectedStock.variation !== null && selectedStock.variation > 0
                       ? "bg-emerald-100 text-emerald-900"
-                      : selectedStock.variation < 0
+                      : selectedStock.variation !== null && selectedStock.variation < 0
                       ? "bg-rose-100 text-rose-900"
                       : "bg-[#E4E3E0] text-[#141414]"
                   }`}
@@ -205,10 +205,7 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
                   {selectedStock.source === "pending" ? (
                     <span title="Données en attente de synchronisation">—</span>
                   ) : (
-                    <>
-                      {selectedStock.variation > 0 && "+"}
-                      {selectedStock.variation.toFixed(2)}%
-                    </>
+formatVariation(selectedStock.variation)
                   )}
                 </span>
               </div>

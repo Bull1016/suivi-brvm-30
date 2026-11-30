@@ -1,11 +1,7 @@
 import React from "react";
 import { RefreshCw, FileDown, TrendingUp } from "lucide-react";
 
-export interface BulletinItem {
-  dateStr: string;
-  dateCode: string;
-  url: string;
-}
+import type { BulletinItem } from "@/lib/brvm/types";
 
 interface BulletinsSidebarProps {
   bulletins: BulletinItem[];

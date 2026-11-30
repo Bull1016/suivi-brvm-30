@@ -66,10 +66,10 @@ describe("BRVM Unit Tests", () => {
       symbol: "BICB",
       country: "bj",
       sector: "Services Financiers",
-      currentPrice: null as unknown as number,
-      high: null as unknown as number,
-      low: null as unknown as number,
-      variation: null as unknown as number,
+      currentPrice: null,
+      high: null,
+      low: null,
+      variation: null,
       dividends: [],
       streak: 0,
       latestDividend: 0,
@@ -382,7 +382,7 @@ describe("BRVM Unit Tests", () => {
 
   it("mergeScrapedQuotes updates matching stock quotes accurately", () => {
     const seed = DEFAULT_BRVM_30_STOCKS.map((s) =>
-      processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
+      processStockDividends(s)
     );
     const scraped = [
       {

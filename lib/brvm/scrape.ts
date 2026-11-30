@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
-import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP } from "./constants.js";
+import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
-import { SCRAPE_HEADERS, type DividendHistory, type StockData } from "./types.js";
+import type { DividendHistory, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
 async function fetchHtmlWithTimeout(

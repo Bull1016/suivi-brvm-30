@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { checkConfirmRateLimit, isAdminAuthorized, isCronAuthorized } from "../lib/brvm/http";
 import { CompositionUpdateBanner } from "../src/components/CompositionUpdateBanner";
 import { AdminPage } from "../src/components/AdminPage";
-import type { PendingComposition, StockData } from "../src/types";
+import type { PendingComposition, StockData } from "../lib/brvm/types";
 
 const ADMIN = "admin-token-0123456789";
 const CRON = "cron-secret-9876543210";

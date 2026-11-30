@@ -10,7 +10,7 @@ import { extractCompositionFromAvis } from "./gemini.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
 import { getState, saveState, StateLockBusyError, updateCompositionControl, withStateLock } from "./store.js";
 import type { CompositionControlUpdate } from "./store.js";
-import { SCRAPE_HEADERS } from "./types.js";
+import { SCRAPE_HEADERS } from "./constants.js";
 import type { BrvmState, CompositionEntry, PendingComposition, StockData } from "./types.js";
 
 /** Delay applied between two analysis attempts for the same avis URL. */

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
-import { StockData, BRVMResponse, PendingComposition } from "./types";
+import type { BRVMResponse, BulletinItem, PendingComposition, StockData } from "@/lib/brvm/types";
 import {
   DEFAULT_SYMBOL_SECTOR_FALLBACK
 } from "./constants/brvmData";
@@ -16,7 +16,7 @@ import { StockFilters } from "./components/StockFilters";
 import { StocksTable } from "./components/StocksTable";
 import { DividendLegend } from "./components/DividendLegend";
 import { StockDetailDrawer } from "./components/StockDetailDrawer";
-import { BulletinsSidebar, BulletinItem } from "./components/Bulletins/BulletinsSidebar";
+import { BulletinsSidebar } from "./components/Bulletins/BulletinsSidebar";
 
 // Lazy load heavy Markdown analysis view to optimize initial JS bundle size (NEW-08)
 const BulletinAnalysisView = lazy(() =>
@@ -455,8 +455,13 @@ export default function App() {
       return { count: 0, averageVariation: 0, dividendEligibleCount: 0 };
     }
     const count = processedStocks.length;
-    const totalVariation = processedStocks.reduce((sum, s) => sum + s.variation, 0);
-    const averageVariation = totalVariation / count;
+    // Average over quoted stocks only: a pending stock has no variation (null), not 0 %.
+    const variations = processedStocks
+      .map((s) => s.variation)
+      .filter((v): v is number => v !== null);
+    const averageVariation = variations.length
+      ? variations.reduce((sum, v) => sum + v, 0) / variations.length
+      : 0;
     const dividendEligibleCount = processedStocks.filter((s) => s.streak >= 3).length;
     return { count, averageVariation, dividendEligibleCount };
   }, [processedStocks]);
@@ -482,10 +487,11 @@ export default function App() {
     }
 
     if (minPrice !== "" && !isNaN(Number(minPrice))) {
-      result = result.filter((s) => s.currentPrice >= Number(minPrice));
+      // A stock without a price never matches a price bound.
+      result = result.filter((s) => s.currentPrice !== null && s.currentPrice >= Number(minPrice));
     }
     if (maxPrice !== "" && !isNaN(Number(maxPrice))) {
-      result = result.filter((s) => s.currentPrice <= Number(maxPrice));
+      result = result.filter((s) => s.currentPrice !== null && s.currentPrice <= Number(maxPrice));
     }
 
     return result;
@@ -520,8 +526,10 @@ export default function App() {
         const valA = a[sortField as keyof StockData];
         const valB = b[sortField as keyof StockData];
 
-        if (valA === undefined || valA === null) return 1;
-        if (valB === undefined || valB === null) return -1;
+        // Unknown values always go last, whatever the sort direction.
+        const missingA = valA === undefined || valA === null;
+        const missingB = valB === undefined || valB === null;
+        if (missingA || missingB) return missingA === missingB ? 0 : missingA ? 1 : -1;
 
         if (typeof valA === "string" && typeof valB === "string") {
           return sortDirection === "asc"

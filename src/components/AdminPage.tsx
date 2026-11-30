@@ -1,6 +1,6 @@
 import React from "react";
 import { ArrowLeft, Check, ExternalLink, KeyRound } from "lucide-react";
-import { BRVMResponse, PendingComposition, StockData } from "../types";
+import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/types";
 import { diffComposition } from "./CompositionUpdateBanner";
 
 /**

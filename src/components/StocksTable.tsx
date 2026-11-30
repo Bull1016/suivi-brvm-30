@@ -1,8 +1,8 @@
 import React from "react";
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Info } from "lucide-react";
-import { StockData } from "../types";
+import type { StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG } from "../constants/brvmData";
-import { formatPrice } from "../utils/formatters";
+import { formatPrice, formatVariation } from "../utils/formatters";
 import { CountryFlag } from "./CountryFlag";
 
 interface StocksTableProps {
@@ -80,8 +80,8 @@ export const StocksTable: React.FC<StocksTableProps> = ({
           ))
         ) : stocks.length > 0 ? (
           stocks.map((stock) => {
-            const isUp = stock.variation > 0;
-            const isDown = stock.variation < 0;
+            const isUp = stock.variation !== null && stock.variation > 0;
+            const isDown = stock.variation !== null && stock.variation < 0;
             const isSelected = selectedStock?.symbol === stock.symbol;
             // A ticker awaiting its first synchronization has no market data (see R-01).
             const isPending = stock.source === "pending";
@@ -137,7 +137,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                           : "bg-[#E4E3E0]/50 text-[#141414]/70 border-[#141414]/20"
                       }`}
                     >
-                      {isUp ? "▲ " : isDown ? "▼ " : ""}{isUp && "+"}{stock.variation.toFixed(2)}%
+                      {isUp ? "▲ " : isDown ? "▼ " : ""}{formatVariation(stock.variation)}
                     </span>
                     )}
                   </div>
@@ -208,8 +208,8 @@ export const StocksTable: React.FC<StocksTableProps> = ({
               ))
             ) : stocks.length > 0 ? (
               stocks.map((stock) => {
-                const isUp = stock.variation > 0;
-                const isDown = stock.variation < 0;
+                const isUp = stock.variation !== null && stock.variation > 0;
+                const isDown = stock.variation !== null && stock.variation < 0;
                 // A ticker awaiting its first synchronization has no market data at all:
                 // never display an invented price or variation (see R-01).
                 const isPending = stock.source === "pending";
@@ -304,7 +304,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                         }`}
                       >
                         <span>{isUp ? "▲ " : isDown ? "▼ " : ""}</span>
-                        <span>{isUp && "+"}{stock.variation.toFixed(2)}%</span>
+                        <span>{formatVariation(stock.variation)}</span>
                       </span>
                       )}
                     </td>
