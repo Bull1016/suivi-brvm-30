@@ -375,6 +375,7 @@ Légende : 🔴 haute · 🟠 moyenne · 🟡 basse. Chaque constat indique **o�
   - une réconciliation d'un état `pending` (ex. ancienne version en Redis) donne `BICB` → `dividends: [2025: 254,6 payé, 2024: 254,5 payé]`, `streak 2` alors qu'aucune donnée réelle n'existe (la ligne `existing.dividends?.length ? existing.dividends : seed.dividends` comble le vide avec le seed) ;
   - si `stocks_cache.json` est absent (ex. `includeFiles` mal configuré), `BICB` est servi à `8 555 FCFA` avec `source: "fallback"`.
 - **Correctif** : réduire `DEFAULT_BRVM_30_STOCKS` à la composition (prix `null`, `dividends: []`, `source: "pending"`) ou le supprimer au profit de `brvm30-composition.json` ; dans `reconcileState`, ne jamais reprendre les dividendes du seed pour un titre `pending`. Ajouter un test qui vérifie qu'aucun titre `pending` n'a de prix ni de dividende.
+- **Effet sur les mises à jour de composition** : tant que le seed reste séparé du JSON, chaque nouvelle composition doit être reportée à la main dans `DEFAULT_BRVM_30_STOCKS` et `data/stocks_cache.json` (procédure §12.2, étape 4). Un oubli ramène l'ancienne liste au réensemencement, et `reconcileState` ignore alors les nouveaux symboles.
 
 #### A-05 · Le secret des crons sert aussi de mot de passe opérateur
 - **Où** : [src/components/CompositionUpdateBanner.tsx](../src/components/CompositionUpdateBanner.tsx), [lib/brvm/http.ts:59](../lib/brvm/http.ts#L59), [api/brvm30/confirm-composition.ts](../api/brvm30/confirm-composition.ts)
@@ -584,7 +585,17 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
      -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
      -d '{"id":"<id de la candidate>"}'
    ```
-4. Archiver le PDF dans `docs/`, mettre à jour `data/brvm30-composition.json`, `REPOSITORY_COMPOSITION_VERSION` et le libellé de `BentoMetrics.tsx` (tant que A-03 n'est pas corrigé), puis committer.
+4. Aligner le dépôt sur la composition confirmée, dans un seul commit :
+   1. archiver le PDF de l'avis dans `docs/` ;
+   2. `data/brvm30-composition.json` : nouveau numéro d'avis, nouvelle date, 30 titres ;
+   3. `REPOSITORY_COMPOSITION_VERSION` (`lib/brvm/constants.ts`) : nouveau numéro d'avis ;
+   4. `DEFAULT_BRVM_30_STOCKS` (`lib/brvm/constants.ts`) : retirer les sortants, ajouter les entrants avec prix `null`, `dividends: []` et `source: "pending"`. Le type `SeedStock` doit d'abord accepter `source` et `currentPrice: null` ; sinon `processStockDividends` les classe en `fallback` (voir A-04). Les titres conservés gardent leurs valeurs ;
+   5. `data/stocks_cache.json` : mêmes sortants et entrants (`pending`, prix `null`, `dividends: []`), et champ `compositionVersion` au nouveau numéro. **Aucun prix ni dividende n'est inventé** ;
+   6. `tests/unit.test.ts` : avis attendu (ligne 12) et titre du test « Conformity to official BRVM 30 composition » ;
+   7. le libellé de `BentoMetrics.tsx` (tant que A-03 n'est pas corrigé) ;
+   8. `npm test` : le test de conformité vérifie que les trois listes de symboles sont identiques.
+
+   Sauter l'étape 4.4 ou 4.5 casse le test de conformité. Pire, un réensemencement de `brvm:state` (`loadSeedState`) ramènerait l'ancienne liste, et `reconcileState` ignorerait les entrants puisqu'il ne garde que les symboles de `DEFAULT_BRVM_30_STOCKS`. L'ancienne liste porterait alors le nouveau numéro de version. Une fois A-04 traité (seed dérivé du JSON), les étapes 4.4 et 4.5 disparaissent.
 
 ### 12.3 Déclencher les crons à la main
 ```bash
