@@ -402,4 +402,44 @@ describe("BRVM Unit Tests", () => {
     expect(snts?.currentPrice).toBe(32000);
     expect(snts?.source).toBe("scraped");
   });
+
+  it("lastUpdated only changes when scraped data is applied (audit M-01)", () => {
+    vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+    const base = {
+      name: "Sonatel Sénégal",
+      symbol: "SNTS",
+      country: "sn",
+      sector: "Télécommunications",
+      currentPrice: 3500,
+      high: 3500,
+      low: 3500,
+      variation: 0,
+      dividends: [],
+      streak: 0,
+      latestDividend: 0,
+      lastUpdated: "2026-09-28T10:00:00.000Z",
+      source: "scraped" as const,
+    };
+    const other = { ...base, name: "Orange CI", symbol: "ORAC", country: "ci" };
+
+    // Plain processing keeps the stored value.
+    expect(processStockDividends(base).lastUpdated).toBe("2026-09-28T10:00:00.000Z");
+    // A stock never synchronized stays without date.
+    expect(buildSeedState(null).stocks.every((s) => s.lastUpdated === "")).toBe(true);
+
+    // Only the matched stock receives the synchronization date.
+    const syncedAt = "2026-11-30T11:59:00.000Z";
+    const merged = mergeScrapedQuotes(
+      [base, other],
+      [{ symbol: "SNTS", country: "sn", currentPrice: 3600, high: 3600, low: 3575, variation: 0.7 }],
+      DEFAULT_SYMBOL_SECTOR_MAP,
+      syncedAt
+    );
+    expect(merged.find((s) => s.symbol === "SNTS")?.lastUpdated).toBe(syncedAt);
+    expect(merged.find((s) => s.symbol === "ORAC")?.lastUpdated).toBe("2026-09-28T10:00:00.000Z");
+
+    // Reconciliation keeps the stored value.
+    const reconciled = reconcileState({ stocks: [base], lastSync: "", compositionVersion: "191-2026" });
+    expect(reconciled.stocks.find((s) => s.symbol === "SNTS")?.lastUpdated).toBe("2026-09-28T10:00:00.000Z");
+  });
 });

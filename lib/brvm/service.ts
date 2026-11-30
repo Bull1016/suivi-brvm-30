@@ -100,7 +100,8 @@ export async function syncQuotations() {
       throw new Error("Aucune cotation n'a pu être extraite de Sika Finance.");
     }
 
-    const stocks = mergeScrapedQuotes(state.stocks, scraped, sectorMap);
+    const lastSync = new Date().toISOString();
+    const stocks = mergeScrapedQuotes(state.stocks, scraped, sectorMap, lastSync);
     const scrapedCount = stocks.filter((s) => s.source === "scraped").length;
     const minRequired = Math.ceil(stocks.length * 0.9); // At least 90% (27/30)
 
@@ -108,7 +109,6 @@ export async function syncQuotations() {
       throw new Error(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
     }
 
-    const lastSync = new Date().toISOString();
     await saveState({ ...state, stocks, lastSync });
 
     // Composition watch runs under the same lock but never blocks quotations:
@@ -172,7 +172,8 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
     const dividends = await scrapeStockDividends(stock.symbol, stock.country);
     const updatedStock = processStockDividends(
       { ...stock, dividends, source: "scraped" },
-      sectorMap
+      sectorMap,
+      new Date().toISOString()
     );
     const stocks = [...state.stocks];
     stocks[stockIndex] = updatedStock;
@@ -214,7 +215,8 @@ export async function syncDividendsBatch(batchSize = 2) {
       const dividends = await scrapeStockDividends(stock.symbol, stock.country);
       stocks[index] = processStockDividends(
         { ...stock, dividends, source: "scraped" },
-        sectorMap
+        sectorMap,
+        new Date().toISOString()
       );
       updated.push(stock.symbol);
     } catch (error) {
