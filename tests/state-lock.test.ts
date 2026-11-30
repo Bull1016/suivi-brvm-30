@@ -153,6 +153,21 @@ describe("State lock (audit A-02)", () => {
     }
   });
 
+  it("keeps a pending stock pending after a dividend sync (no quotation yet)", async () => {
+    const { store, service } = await load();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(cotationHtml, { status: 200 })));
+    const before = (await store.getState()).stocks.find((s) => s.symbol === "BICB");
+    expect(before?.source).toBe("pending");
+
+    const result = await service.syncDividendsForSymbol("BICB");
+
+    expect(result.status).toBe(200);
+    const bicb = (await store.getState()).stocks.find((s) => s.symbol === "BICB");
+    expect(bicb?.source).toBe("pending");
+    expect(bicb?.currentPrice).toBeNull();
+    expect(bicb?.dividends.length).toBe(5);
+  });
+
   it("lets a dividend batch and a single-stock sync both land", async () => {
     const { store, service } = await load();
     vi.stubGlobal(

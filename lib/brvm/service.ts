@@ -53,6 +53,14 @@ export async function confirmComposition(id: string) {
   return result;
 }
 
+/**
+ * Source of a stock after a dividend sync: a stock stays "pending" until a quotation
+ * has been scraped for it, since dividends alone do not give it a price.
+ */
+function sourceAfterDividendSync(stock: StockData): StockData["source"] {
+  return stock.source === "pending" ? "pending" : "scraped";
+}
+
 /** Response returned when the state lock stays held by another writer. */
 const STATE_BUSY_RESPONSE = {
   status: 409 as const,
@@ -202,7 +210,7 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
       }
       const sectorMap = await getSectorMap();
       const updatedStock = processStockDividends(
-        { ...state.stocks[stockIndex], dividends, source: "scraped" },
+        { ...state.stocks[stockIndex], dividends, source: sourceAfterDividendSync(state.stocks[stockIndex]) },
         sectorMap,
         new Date().toISOString()
       );
@@ -253,7 +261,11 @@ export async function syncDividendsBatch(batchSize = 2) {
       const dividends = scraped.get(stock.symbol);
       if (!dividends) return stock;
       updated.push(stock.symbol);
-      return processStockDividends({ ...stock, dividends, source: "scraped" }, sectorMap, updatedAt);
+      return processStockDividends(
+        { ...stock, dividends, source: sourceAfterDividendSync(stock) },
+        sectorMap,
+        updatedAt
+      );
     });
     await saveState({ ...state, stocks });
     await setDivCursor(nextCursor);
