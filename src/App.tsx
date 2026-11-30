@@ -34,6 +34,7 @@ export default function App() {
   const [lastSync, setLastSync] = useState<string>("");
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [brvm30Url, setBrvm30Url] = useState<string>("");
+  const [compositionVersion, setCompositionVersion] = useState<string>("");
   const [compositionUpdate, setCompositionUpdate] = useState<PendingComposition | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{
@@ -179,6 +180,7 @@ export default function App() {
         setLastSync(data.lastSync);
         setIsSyncing(data.isSyncing);
         if (data.brvm30Url) setBrvm30Url(data.brvm30Url);
+        setCompositionVersion(data.compositionVersion ?? "");
         setCompositionUpdate(data.compositionUpdate ?? null);
 
         if (selectedStockRef.current) {
@@ -573,7 +575,7 @@ export default function App() {
           hidden={activeTab !== "STOCKS"}
         >
             {/* KPI bento cards */}
-            <BentoMetrics stats={stats} brvm30Url={brvm30Url} />
+            <BentoMetrics stats={stats} brvm30Url={brvm30Url} compositionVersion={compositionVersion} />
 
             {/* Search + filters toolbar */}
             <StockFilters

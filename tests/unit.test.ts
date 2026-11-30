@@ -8,8 +8,8 @@ import { checkRateLimit } from "../lib/brvm/http";
 import stocksCache from "../data/stocks_cache.json";
 
 describe("BRVM Unit Tests", () => {
-  it("Conformity to official BRVM 30 composition (Avis n°191-2026)", () => {
-    expect(BRVM_30_COMPOSITION.avis).toBe("191-2026");
+  it("Conformity to official BRVM 30 composition (Avis n°289-2026)", () => {
+    expect(BRVM_30_COMPOSITION.avis).toBe("289-2026");
     expect(BRVM_30_COMPOSITION.stocks.length).toBe(30);
 
     const compositionSymbols = BRVM_30_COMPOSITION.stocks.map((s) => s.symbol).sort();
@@ -22,6 +22,17 @@ describe("BRVM Unit Tests", () => {
     // Verify all 30 composition symbols have defined sectors
     for (const sym of compositionSymbols) {
       expect(DEFAULT_SYMBOL_SECTOR_MAP[sym]).toBeDefined();
+    }
+
+    // Stocks entering with avis n°289-2026 carry no invented market data
+    for (const sym of ["LNBB", "ONTBF", "SHEC", "SLBC"]) {
+      const seed = DEFAULT_BRVM_30_STOCKS.find((s) => s.symbol === sym);
+      const cached = stocksCache.stocks.find((s) => s.symbol === sym);
+      for (const entry of [seed, cached]) {
+        expect(entry?.source).toBe("pending");
+        expect(entry?.currentPrice).toBeNull();
+        expect(entry?.dividends).toEqual([]);
+      }
     }
   });
 
@@ -226,7 +237,7 @@ describe("BRVM Unit Tests", () => {
     };
 
     const reconciled = reconcileState(legacyState);
-    expect(reconciled.compositionVersion).toBe("191-2026");
+    expect(reconciled.compositionVersion).toBe("289-2026");
     expect(reconciled.stocks.length).toBe(30);
 
     // CBIB converted to CBIBF and preserved existing price
@@ -319,7 +330,9 @@ describe("BRVM Unit Tests", () => {
   });
 
   it("mergeScrapedQuotes updates matching stock quotes accurately", () => {
-    const seed = DEFAULT_BRVM_30_STOCKS.map((s) => processStockDividends(s));
+    const seed = DEFAULT_BRVM_30_STOCKS.map((s) =>
+      processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
+    );
     const scraped = [
       {
         symbol: "SNTS",
