@@ -199,8 +199,8 @@ describe("State lock (audit A-02)", () => {
       })
     );
     const state = await store.getState();
-    const [first, second] = state.stocks;
-    const outsider = state.stocks[10];
+    const [first, second] = service.selectDividendBatch(state.stocks, 0, 2).map((item) => item.stock);
+    const outsider = state.stocks.find((s) => s.symbol !== first.symbol && s.symbol !== second.symbol)!;
 
     const [batch, single] = await Promise.all([
       service.syncDividendsBatch(2),

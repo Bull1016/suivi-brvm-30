@@ -135,7 +135,7 @@ npm run dev
 
 Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes sont configurées :
 - `0 1 * * *` (`/api/brvm30/sync`) : Synchronisation quotidienne des cotations.
-- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de dividendes.
+- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de **5 titres** : d'abord ceux qui n'ont encore aucun historique de dividendes, puis la suite du cycle (les 30 titres sont repassés en 6 jours au plus). Le lot cesse de lancer de nouveaux titres après 45 s pour rester sous la limite de 60 s des fonctions Vercel.
 
 Les deux routes existent aussi sur le serveur Express local (même table de routes) et se déclenchent à la main avec le jeton :
 

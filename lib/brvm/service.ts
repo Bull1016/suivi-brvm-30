@@ -219,36 +219,73 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   };
 }
 
-/** Refreshes a cursor-based batch of stock dividend histories. */
-export async function syncDividendsBatch(batchSize = 2) {
-  const initial = await getState();
-  if (initial.stocks.length === 0) {
+/** Stocks refreshed per run of the dividend cron: a full cycle of 30 stocks takes 6 days (audit M-12). */
+export const DIVIDEND_BATCH_SIZE = 5;
+/** No new stock is scraped once this time has elapsed, to stay under the 60 s function limit. */
+export const DIVIDEND_BATCH_BUDGET_MS = 45_000;
+
+/** One stock of a dividend batch; `cursorAfter` is set for stocks taken from the cursor sequence. */
+export type DividendBatchItem = { stock: StockData; cursorAfter?: number };
+
+/**
+ * Picks the stocks of a dividend batch: first the stocks without any dividend history yet
+ * (in composition order), then the cursor sequence, without duplicates (audit M-12).
+ */
+export function selectDividendBatch(stocks: StockData[], cursor: number, batchSize: number): DividendBatchItem[] {
+  const count = stocks.length;
+  if (count === 0) return [];
+  const start = ((cursor % count) + count) % count;
+  const items: DividendBatchItem[] = stocks
+    .filter((stock) => stock.dividends.length === 0)
+    .slice(0, batchSize)
+    .map((stock) => ({ stock }));
+  const chosen = new Set(items.map((item) => item.stock.symbol));
+
+  for (let step = 0; step < count && items.length < batchSize; step++) {
+    const stock = stocks[(start + step) % count];
+    if (chosen.has(stock.symbol)) continue;
+    chosen.add(stock.symbol);
+    items.push({ stock, cursorAfter: (start + step + 1) % count });
+  }
+  return items;
+}
+
+/**
+ * Refreshes a batch of stock dividend histories: stocks without history first, then the
+ * cursor sequence. Each stock is saved as soon as it is scraped, under its own lock; the
+ * batch stops scraping once `budgetMs` has elapsed. The cursor only moves past the stocks
+ * of its sequence that were actually processed.
+ */
+export async function syncDividendsBatch(
+  batchSize = DIVIDEND_BATCH_SIZE,
+  { budgetMs = DIVIDEND_BATCH_BUDGET_MS }: { budgetMs?: number } = {}
+) {
+  const startedAt = Date.now();
+  const { stocks } = await getState();
+  if (stocks.length === 0) {
     return { success: true, updated: [] as string[], cursor: 0 };
   }
-  const start = (await getDivCursor()) % initial.stocks.length;
-  const nextCursor = (start + batchSize) % initial.stocks.length;
+  const cursor = (await getDivCursor()) % stocks.length;
+  let nextCursor = cursor;
+  const updated: string[] = [];
 
-  // Scrape outside the lock, then apply the results on a fresh read.
-  const scraped = new Map<string, Awaited<ReturnType<typeof scrapeStockDividends>>>();
-  for (let i = 0; i < batchSize; i++) {
-    const stock = initial.stocks[(start + i) % initial.stocks.length];
+  for (const { stock, cursorAfter } of selectDividendBatch(stocks, cursor, batchSize)) {
+    if (Date.now() - startedAt >= budgetMs) {
+      console.warn(`Dividend batch stopped after ${updated.length} stock(s): time budget reached.`);
+      break;
+    }
+    if (cursorAfter !== undefined) nextCursor = cursorAfter;
     try {
-      scraped.set(stock.symbol, await scrapeStockDividends(stock.symbol, stock.country));
+      const dividends = await scrapeStockDividends(stock.symbol, stock.country);
+      await withStockLock(stock.symbol, () =>
+        saveStockDividends(stock.symbol, dividends, new Date().toISOString())
+      );
+      updated.push(stock.symbol);
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
     }
   }
 
-  const updatedAt = new Date().toISOString();
-  const updated: string[] = [];
-  for (const [symbol, dividends] of scraped) {
-    try {
-      await withStockLock(symbol, () => saveStockDividends(symbol, dividends, updatedAt));
-      updated.push(symbol);
-    } catch (error) {
-      console.error(`Dividend batch save failed for ${symbol}:`, error);
-    }
-  }
   await setDivCursor(nextCursor);
   return { success: true, updated, cursor: nextCursor };
 }

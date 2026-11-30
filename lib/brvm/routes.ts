@@ -101,7 +101,7 @@ export const ROUTES: readonly RouteDefinition[] = [
       path: "/api/brvm30/sync-dividends-cron",
       auth: "cron",
       errorMessage: "La synchronisation des dividendes a échoué.",
-      handle: async () => ({ status: 200, body: await syncDividendsBatch(2) }),
+      handle: async () => ({ status: 200, body: await syncDividendsBatch() }),
     })
   ),
   {
