@@ -296,7 +296,7 @@ Bien conçue. Ordre des garde-fous à chaque synchro :
 6. téléchargement + vérification `%PDF-` → extraction Gemini (`urlContext`) → `validateCompositionPayload` (30 titres, symboles uniques, pays et secteurs connus) ;
 7. si l'avis extrait = version active → `lastUnchangedAvisUrl` ; sinon → `pendingComposition`.
 
-La confirmation (`POST /confirm-composition`) reconstruit la liste : titres conservés gardent leurs cours, entrants en `pending`, `compositionVersion` mis à jour. **L'archivage du PDF et la mise à jour de `data/brvm30-composition.json` restent manuels.**
+La confirmation (`POST /confirm-composition`) reconstruit la liste : titres conservés gardent leurs cours, entrants en `pending`, `compositionVersion` mis à jour. **L'archivage du PDF et la mise à jour de `data/brvm30-composition.json` restent manuels aujourd'hui.** Cible : les automatiser à partir de `BRVM_30_AVIS_URL` pour garder les données à jour ; en cas d'échec de récupération ou d'extraction, la liste de composition active reste inchangée.
 
 ### 7.4 Analyse des bulletins
 
