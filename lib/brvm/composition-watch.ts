@@ -8,7 +8,7 @@ import {
 } from "./constants.js";
 import { extractCompositionFromAvis } from "./gemini.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
-import { getState, saveState, updateCompositionControl } from "./store.js";
+import { getState, saveState, StateLockBusyError, updateCompositionControl, withStateLock } from "./store.js";
 import type { CompositionControlUpdate } from "./store.js";
 import { SCRAPE_HEADERS } from "./types.js";
 import type { BrvmState, CompositionEntry, PendingComposition, StockData } from "./types.js";
@@ -309,6 +309,28 @@ export async function confirmCompositionUpdate(
     return { status: 400, body: { success: false, message: "Identifiant de composition manquant." } };
   }
 
+  try {
+    // Read, validate and write under the state lock so no concurrent write is lost.
+    return await withStateLock("composition", () => activateCandidate(id, deps));
+  } catch (error) {
+    if (error instanceof StateLockBusyError) {
+      return {
+        status: 409,
+        body: {
+          success: false,
+          message: "Une mise à jour des données est déjà en cours. Réessayez dans quelques instants.",
+        },
+      };
+    }
+    throw error;
+  }
+}
+
+/** Activation body of confirmCompositionUpdate; the caller holds the state lock. */
+async function activateCandidate(
+  id: string,
+  deps: CompositionWatchDeps
+): Promise<CompositionConfirmationResult> {
   const readState = deps.getState ?? getState;
   const writeState = deps.saveState ?? saveState;
   const state = await readState();

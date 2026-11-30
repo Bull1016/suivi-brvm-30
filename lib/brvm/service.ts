@@ -15,7 +15,8 @@ import {
   saveSectorMap,
   saveState,
   setDivCursor,
-  setSyncing,
+  StateLockBusyError,
+  withStateLock,
 } from "./store.js";
 import { generateCompanyDescription, analyzeBulletinWithGemini } from "./gemini.js";
 import {
@@ -52,21 +53,38 @@ export async function confirmComposition(id: string) {
   return result;
 }
 
+/** Response returned when the state lock stays held by another writer. */
+const STATE_BUSY_RESPONSE = {
+  status: 409 as const,
+  body: {
+    success: false,
+    message: "Une mise à jour des données est déjà en cours. Réessayez dans quelques instants.",
+  },
+};
+
 /** Scrapes current quotations and persists the refreshed stock state. */
 export async function syncQuotations() {
-  if (await isSyncing()) {
-    return {
-      status: 409 as const,
-      body: {
-        success: false,
-        message: "La synchronisation est déjà en cours.",
-      },
-    };
+  try {
+    return await withStateLock("quotations", runQuotationSync);
+  } catch (error) {
+    if (error instanceof StateLockBusyError) {
+      return {
+        status: 409 as const,
+        body: {
+          success: false,
+          message: "La synchronisation est déjà en cours.",
+        },
+      };
+    }
+    throw error;
   }
+}
 
-  const currentState = await getState();
-  if (currentState.lastSync) {
-    const elapsed = Date.now() - new Date(currentState.lastSync).getTime();
+/** Quotation synchronization body; runs while holding the state lock. */
+async function runQuotationSync() {
+  const state = await getState();
+  if (state.lastSync) {
+    const elapsed = Date.now() - new Date(state.lastSync).getTime();
     if (!isNaN(elapsed) && elapsed < 2 * 60 * 1000) {
       const waitSeconds = Math.ceil((120000 - elapsed) / 1000);
       return {
@@ -74,18 +92,14 @@ export async function syncQuotations() {
         body: {
           success: false,
           message: `Veuillez patienter ${waitSeconds} seconde(s) avant la prochaine synchronisation.`,
-          nextAllowedAt: new Date(new Date(currentState.lastSync).getTime() + 120000).toISOString(),
+          nextAllowedAt: new Date(new Date(state.lastSync).getTime() + 120000).toISOString(),
         },
       };
     }
   }
 
-  await setSyncing(true);
   try {
-    const [state, scraped] = await Promise.all([
-      getState(),
-      scrapeSikaQuotes(),
-    ]);
+    const scraped = await scrapeSikaQuotes();
 
     let sectorMap;
     try {
@@ -138,8 +152,6 @@ export async function syncQuotations() {
         message: `La synchronisation a échoué: ${(error as Error).message}`,
       },
     };
-  } finally {
-    await setSyncing(false);
   }
 }
 
@@ -155,37 +167,19 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
     }
   }
 
-  const state = await getState();
-  const sectorMap = await getSectorMap();
-  const stockIndex = state.stocks.findIndex(
-    (s) => s.symbol.toUpperCase() === symbol.toUpperCase()
-  );
-  if (stockIndex === -1) {
+  const target = symbol.toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) {
     return {
       status: 404 as const,
       body: { success: false, message: "Action non trouvée." },
     };
   }
 
-  const stock = state.stocks[stockIndex];
+  let dividends;
   try {
-    const dividends = await scrapeStockDividends(stock.symbol, stock.country);
-    const updatedStock = processStockDividends(
-      { ...stock, dividends, source: "scraped" },
-      sectorMap,
-      new Date().toISOString()
-    );
-    const stocks = [...state.stocks];
-    stocks[stockIndex] = updatedStock;
-    await saveState({ ...state, stocks, lastSync: state.lastSync });
-    return {
-      status: 200 as const,
-      body: {
-        success: true,
-        message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
-        stock: updatedStock,
-      },
-    };
+    // Scraping happens outside the lock: only the write below is serialized.
+    dividends = await scrapeStockDividends(stock.symbol, stock.country);
   } catch (error) {
     return {
       status: 500 as const,
@@ -195,38 +189,76 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
       },
     };
   }
+
+  try {
+    return await withStateLock("dividends", async () => {
+      const state = await getState();
+      const stockIndex = state.stocks.findIndex((s) => s.symbol.toUpperCase() === target);
+      if (stockIndex === -1) {
+        return {
+          status: 404 as const,
+          body: { success: false, message: "Action non trouvée." },
+        };
+      }
+      const sectorMap = await getSectorMap();
+      const updatedStock = processStockDividends(
+        { ...state.stocks[stockIndex], dividends, source: "scraped" },
+        sectorMap,
+        new Date().toISOString()
+      );
+      const stocks = [...state.stocks];
+      stocks[stockIndex] = updatedStock;
+      await saveState({ ...state, stocks });
+      return {
+        status: 200 as const,
+        body: {
+          success: true,
+          message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
+          stock: updatedStock,
+        },
+      };
+    });
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
 }
 
 /** Refreshes a cursor-based batch of stock dividend histories. */
 export async function syncDividendsBatch(batchSize = 2) {
-  const state = await getState();
-  if (state.stocks.length === 0) {
+  const initial = await getState();
+  if (initial.stocks.length === 0) {
     return { success: true, updated: [] as string[], cursor: 0 };
   }
-  const start = (await getDivCursor()) % state.stocks.length;
-  const updated: string[] = [];
-  const stocks = [...state.stocks];
-  const sectorMap = await getSectorMap();
+  const start = (await getDivCursor()) % initial.stocks.length;
+  const nextCursor = (start + batchSize) % initial.stocks.length;
 
+  // Scrape outside the lock, then apply the results on a fresh read.
+  const scraped = new Map<string, Awaited<ReturnType<typeof scrapeStockDividends>>>();
   for (let i = 0; i < batchSize; i++) {
-    const index = (start + i) % stocks.length;
-    const stock = stocks[index];
+    const stock = initial.stocks[(start + i) % initial.stocks.length];
     try {
-      const dividends = await scrapeStockDividends(stock.symbol, stock.country);
-      stocks[index] = processStockDividends(
-        { ...stock, dividends, source: "scraped" },
-        sectorMap,
-        new Date().toISOString()
-      );
-      updated.push(stock.symbol);
+      scraped.set(stock.symbol, await scrapeStockDividends(stock.symbol, stock.country));
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
     }
   }
 
-  await saveState({ ...state, stocks, lastSync: state.lastSync });
-  await setDivCursor((start + batchSize) % state.stocks.length);
-  return { success: true, updated, cursor: (start + batchSize) % state.stocks.length };
+  return withStateLock("dividends", async () => {
+    const state = await getState();
+    const sectorMap = await getSectorMap();
+    const updatedAt = new Date().toISOString();
+    const updated: string[] = [];
+    const stocks = state.stocks.map((stock) => {
+      const dividends = scraped.get(stock.symbol);
+      if (!dividends) return stock;
+      updated.push(stock.symbol);
+      return processStockDividends({ ...stock, dividends, source: "scraped" }, sectorMap, updatedAt);
+    });
+    await saveState({ ...state, stocks });
+    await setDivCursor(nextCursor);
+    return { success: true, updated, cursor: nextCursor };
+  });
 }
 
 /** Returns a cached, AI-generated, or fallback company description. Checks rate limit ONLY on cache miss. */
