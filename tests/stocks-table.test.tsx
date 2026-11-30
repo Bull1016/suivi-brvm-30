@@ -2,7 +2,7 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { StocksTable } from "../src/components/StocksTable";
-import type { StockData } from "../src/types";
+import type { StockData } from "../lib/brvm/types";
 
 const stock: StockData = {
   name: "Test company", symbol: "TEST", country: "ci", sector: "Services Financiers",

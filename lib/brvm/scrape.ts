@@ -1,7 +1,8 @@
 import * as cheerio from "cheerio";
-import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP } from "./constants.js";
+import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
-import { SCRAPE_HEADERS, type DividendHistory, type StockData } from "./types.js";
+import { BusinessError } from "./errors.js";
+import type { DividendHistory, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
 async function fetchHtmlWithTimeout(
@@ -130,7 +131,7 @@ export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
     const tds = $(tr).find("td");
     if (tds.length < 8) return;
 
-    const cleanText = (elem: cheerio.Cheerio<any>) =>
+    const cleanText = (elem: ReturnType<typeof $>) =>
       elem.text().replace(/\s+/g, "").replace(/&nbsp;/g, "").replace("%", "").trim();
 
     const highText = cleanText($(tds[2]));
@@ -206,7 +207,7 @@ export async function scrapeStockDividends(symbol: string, country: string): Pro
   }
   const parsed = parseDividendsFromHtml(html);
   if (parsed.length === 0) {
-    throw new Error("Aucun tableau de dividendes n'a pu être extrait de la page.");
+    throw new BusinessError("Aucun tableau de dividendes n'a pu être extrait de la page.");
   }
   return dividendsForRollingWindow(parsed);
 }

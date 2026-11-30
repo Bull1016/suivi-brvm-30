@@ -1,10 +1,10 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { checkConfirmRateLimit, isAdminAuthorized, isCronAuthorized } from "../lib/brvm/http";
+import { checkRateLimit, isAdminAuthorized, isCronAuthorized } from "../lib/brvm/http";
 import { CompositionUpdateBanner } from "../src/components/CompositionUpdateBanner";
 import { AdminPage } from "../src/components/AdminPage";
-import type { PendingComposition, StockData } from "../src/types";
+import type { PendingComposition, StockData } from "../lib/brvm/types";
 
 const ADMIN = "admin-token-0123456789";
 const CRON = "cron-secret-9876543210";
@@ -78,10 +78,10 @@ describe("Operator token (audit A-05)", () => {
   it("limits confirmation attempts to 5 per caller", async () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 200)}`;
     for (let i = 0; i < 5; i++) {
-      expect(await checkConfirmRateLimit(ip)).toBe(true);
+      expect(await checkRateLimit("confirm", ip)).toBe(true);
     }
-    expect(await checkConfirmRateLimit(ip)).toBe(false);
-    expect(await checkConfirmRateLimit("203.0.113.9")).toBe(true);
+    expect(await checkRateLimit("confirm", ip)).toBe(false);
+    expect(await checkRateLimit("confirm", "203.0.113.9")).toBe(true);
   });
 });
 
@@ -96,7 +96,7 @@ describe("Composition confirmation UI (audit A-05)", () => {
   });
 
   it("admin page sends the typed token and reloads after confirmation", async () => {
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url === "/api/brvm30/confirm-composition") {
         return new Response(JSON.stringify({ success: true, message: "Composition 300-2027 activée." }), {
           status: 200,

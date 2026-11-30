@@ -241,7 +241,7 @@ Justification : les types partagés sont utilisés par les routes et les hooks ;
   - `POST /api/brvm30/stocks` → 405 ;
   - erreur technique → message générique avec `errorId`, retrouvé dans les journaux Vercel ;
   - parcours manuel de la tâche 5.
-- [ ] Après fusion et déploiement en production : `npm run cache:purge -- --legacy` exécuté une fois pour supprimer l'ancien hash `brvm:descriptions`.
+- [ ] Après fusion et déploiement en production : `npm run cache:purge -- --legacy --bulletins` exécuté une fois. `--legacy` supprime l'ancien hash `brvm:descriptions` ; `--bulletins` supprime les analyses de BOC écrites sans expiration avant le Sprint 2 (le TTL ne s'applique qu'aux nouvelles écritures). Elles sont régénérées à la demande.
 - [ ] Audit §5, §6.1, §12.3, §12.5 et README mis à jour.
 - [ ] Constats M-02, M-03, M-04, M-05, M-08, M-11 et B-04 cochés dans l'audit §11.
 

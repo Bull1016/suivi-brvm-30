@@ -1,7 +1,8 @@
 import React from "react";
 import { ArrowLeft, Check, ExternalLink, KeyRound } from "lucide-react";
-import { BRVMResponse, PendingComposition, StockData } from "../types";
+import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/types";
 import { diffComposition } from "./CompositionUpdateBanner";
+import { apiErrorMessage } from "../utils/api";
 
 /**
  * Operator page (/admin): reviews the composition candidate extracted from the official
@@ -23,7 +24,7 @@ export const AdminPage: React.FC = () => {
     try {
       const res = await fetch("/api/brvm30/stocks", { cache: "no-store" });
       const data: BRVMResponse = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || "Chargement impossible.");
+      if (!res.ok || !data.success) throw new Error(apiErrorMessage(data, "Chargement impossible."));
       setCandidate(data.compositionUpdate ?? null);
       setStocks(data.stocks);
       setCompositionVersion(data.compositionVersion ?? "");
@@ -50,7 +51,7 @@ export const AdminPage: React.FC = () => {
       });
       const data = await res.json();
       const ok = res.ok && Boolean(data.success);
-      setMessage({ text: data.message || (ok ? "Composition confirmée." : "Confirmation refusée."), ok });
+      setMessage({ text: apiErrorMessage(data, ok ? "Composition confirmée." : "Confirmation refusée."), ok });
       if (ok) {
         setToken("");
         await load();

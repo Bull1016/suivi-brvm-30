@@ -26,6 +26,7 @@ import {
 import { scrapeOfficialBulletins, validateBulletinUrlForDateCode } from "./bulletins.js";
 import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
+import { BusinessError, internalError } from "./errors.js";
 import type { StockData } from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
@@ -119,7 +120,7 @@ async function runQuotationSync() {
     }
 
     if (scraped.length === 0) {
-      throw new Error("Aucune cotation n'a pu être extraite de Sika Finance.");
+      throw new BusinessError("Aucune cotation n'a pu être extraite de Sika Finance.");
     }
 
     const lastSync = new Date().toISOString();
@@ -128,7 +129,7 @@ async function runQuotationSync() {
     const minRequired = Math.ceil(stocks.length * 0.9); // At least 90% (27/30)
 
     if (scrapedCount < minRequired) {
-      throw new Error(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
+      throw new BusinessError(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
     }
 
     await saveState({ ...state, stocks, lastSync });
@@ -149,24 +150,25 @@ async function runQuotationSync() {
         lastSync,
         isSyncing: false,
         brvm30Url: brvm30Url(),
+        compositionVersion: state.compositionVersion,
         compositionUpdate: compositionUpdate ?? null,
       },
     };
   } catch (error) {
-    return {
-      status: 500 as const,
-      body: {
-        success: false,
-        message: `La synchronisation a échoué: ${(error as Error).message}`,
-      },
-    };
+    if (error instanceof BusinessError) {
+      return {
+        status: 500 as const,
+        body: { success: false, message: `La synchronisation a échoué: ${error.message}` },
+      };
+    }
+    return internalError(error, "La synchronisation a échoué.", "Quotation sync");
   }
 }
 
 /** Refreshes and persists dividend history for one stock symbol. */
 export async function syncDividendsForSymbol(symbol: string, callerIp?: string) {
   if (callerIp) {
-    const allowed = await checkRateLimit(`divs:${callerIp}`);
+    const allowed = await checkRateLimit("divs", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,
@@ -189,13 +191,13 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
     // Scraping happens outside the lock: only the write below is serialized.
     dividends = await scrapeStockDividends(stock.symbol, stock.country);
   } catch (error) {
-    return {
-      status: 500 as const,
-      body: {
-        success: false,
-        message: `La synchronisation des dividendes a échoué: ${(error as Error).message}`,
-      },
-    };
+    if (error instanceof BusinessError) {
+      return {
+        status: 500 as const,
+        body: { success: false, message: `La synchronisation des dividendes a échoué: ${error.message}` },
+      };
+    }
+    return internalError(error, "La synchronisation des dividendes a échoué.", `Dividend sync ${stock.symbol}`);
   }
 
   try {
@@ -308,7 +310,7 @@ export async function companyDescription(symbol: string, country: string, caller
 
   // Rate limit checked only on cache miss before calling Gemini AI
   if (callerIp) {
-    const allowed = await checkRateLimit(`desc:${callerIp}`);
+    const allowed = await checkRateLimit("desc", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,
@@ -342,6 +344,12 @@ export async function companyDescription(symbol: string, country: string, caller
       source,
     },
   };
+}
+
+/** Returns the latest official BRVM bulletins (BOC). */
+export async function listBulletins() {
+  const bulletins = await scrapeOfficialBulletins();
+  return { status: 200 as const, body: { success: true, bulletins } };
 }
 
 /** Evaluates and returns analysis for an official BRVM bulletin. Checks rate limit ONLY on cache miss. */
@@ -396,7 +404,7 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
 
   // Rate limit checked only on cache miss before calling Gemini AI
   if (callerIp) {
-    const allowed = await checkRateLimit(`boc:${callerIp}`);
+    const allowed = await checkRateLimit("boc", callerIp);
     if (!allowed) {
       return {
         status: 429 as const,

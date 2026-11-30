@@ -56,8 +56,10 @@
 docs/                                # Documents officiels (avis-191-2026.pdf, avis-289-2026.pdf)
 data/                                # Configuration de référence (brvm30-composition.json, seed)
 lib/brvm/                            # Logique métier (scrape, Redis, Gemini, process)
+lib/brvm/routes.ts                   # Table unique des routes de l'API (Express et Vercel)
+lib/brvm/types.ts                    # Types partagés serveur + front (import "@/lib/brvm/types")
 src/                                 # Interface React + composants
-api/                                 # Handlers Vercel Serverless
+api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
 ```
 
@@ -135,6 +137,27 @@ Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes so
 - `0 1 * * *` (`/api/brvm30/sync`) : Synchronisation quotidienne des cotations.
 - `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de dividendes.
 
+Les deux routes existent aussi sur le serveur Express local (même table de routes) et se déclenchent à la main avec le jeton :
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/brvm30/sync
+```
+
+Les routes sont déclarées dans `lib/brvm/routes.ts`. Chaque chemin a en plus un fichier Vercel d'une ligne dans `api/` (`export default toVercelHandler("<chemin>")`), placé selon le chemin (`:symbol` → `[symbol].ts`) :
+- **nouveau chemin** : ajouter la route dans `routes.ts` et créer le fichier `api/…` correspondant ;
+- **chemin modifié** : modifier `routes.ts`, puis déplacer ou renommer le fichier `api/…` et mettre à jour le chemin passé à `toVercelHandler` ;
+- **dernière méthode d'un chemin supprimée** : supprimer aussi son fichier `api/…` (une méthode supprimée parmi d'autres ne demande que `routes.ts`).
+
+Le test `tests/routes.test.ts` vérifie que `api/` et `routes.ts` restent alignés.
+
+Après le premier déploiement du Sprint 2, purger une fois les caches écrits sans expiration (ancien hash des descriptions et analyses de BOC) :
+
+```bash
+npm run cache:purge -- --legacy --bulletins
+```
+
+En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
+
 ---
 
 ## Commandes
@@ -142,7 +165,9 @@ Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes so
 | Commande | Description |
 |---|---|
 | `npm run dev` | Serveur de développement (Express + Vite) |
-| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) |
+| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) puis ESLint ; échoue sur toute erreur (les avertissements ne bloquent pas). Exécuté par la CI |
+| `npm run lint:eslint` | ESLint seul (TypeScript + règles des hooks React) |
+| `npm run cache:purge -- <options>` | Purge des caches IA dans Redis (descriptions, analyses de BOC, liste des BOC) ; sans option, affiche l'usage |
 | `npm test` | Suite de tests unitaires Vitest |
 | `npm run build` | Compilation frontend Vite |
 | `npm run start` | Serveur de production Express |

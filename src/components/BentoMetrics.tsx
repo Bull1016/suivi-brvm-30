@@ -4,7 +4,8 @@ import { TrendingUp, TrendingDown, FileText } from "lucide-react";
 interface BentoMetricsProps {
   stats: {
     count: number;
-    averageVariation: number;
+    /** null when no stock is quoted yet. */
+    averageVariation: number | null;
     dividendEligibleCount: number;
   };
   brvm30Url?: string;
@@ -54,18 +55,24 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, co
           Variation Moyenne
         </span>
         <div className="flex items-center mt-0.5 space-x-1.5">
-          <span
-            className={`text-2xl sm:text-3xl font-black font-mono ${
-              stats.averageVariation >= 0 ? "text-emerald-400" : "text-rose-400"
-            }`}
-          >
-            {stats.averageVariation >= 0 ? "+" : ""}
-            {stats.averageVariation.toFixed(2)}%
-          </span>
-          {stats.averageVariation >= 0 ? (
-            <TrendingUp className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          {stats.averageVariation === null ? (
+            <span className="text-2xl sm:text-3xl font-black font-mono text-[#E4E3E0]/80">—</span>
           ) : (
-            <TrendingDown className="w-4 h-4 text-rose-400" aria-hidden="true" />
+            <>
+              <span
+                className={`text-2xl sm:text-3xl font-black font-mono ${
+                  stats.averageVariation >= 0 ? "text-emerald-400" : "text-rose-400"
+                }`}
+              >
+                {stats.averageVariation >= 0 ? "+" : ""}
+                {stats.averageVariation.toFixed(2)}%
+              </span>
+              {stats.averageVariation >= 0 ? (
+                <TrendingUp className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+              ) : (
+                <TrendingDown className="w-4 h-4 text-rose-400" aria-hidden="true" />
+              )}
+            </>
           )}
         </div>
         <p className="text-xs text-[#E4E3E0]/80 mt-1 font-mono">

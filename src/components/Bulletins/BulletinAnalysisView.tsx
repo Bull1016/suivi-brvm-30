@@ -2,7 +2,7 @@ import React from "react";
 import { FileText, Sparkles, XCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BulletinItem } from "./BulletinsSidebar";
+import type { BulletinItem } from "@/lib/brvm/types";
 
 interface BulletinAnalysisViewProps {
   selectedBulletin: BulletinItem | null;

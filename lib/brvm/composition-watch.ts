@@ -10,7 +10,7 @@ import { extractCompositionFromAvis } from "./gemini.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
 import { getState, saveState, StateLockBusyError, updateCompositionControl, withStateLock } from "./store.js";
 import type { CompositionControlUpdate } from "./store.js";
-import { SCRAPE_HEADERS } from "./types.js";
+import { SCRAPE_HEADERS } from "./constants.js";
 import type { BrvmState, CompositionEntry, PendingComposition, StockData } from "./types.js";
 
 /** Delay applied between two analysis attempts for the same avis URL. */
@@ -284,10 +284,11 @@ export function mergeCompositionEntries(
         name: entry.name || entry.symbol,
         symbol: entry.symbol,
         country: entry.country,
-        currentPrice: 0,
-        high: 0,
-        low: 0,
-        variation: 0,
+        // Never quoted yet: no market data (audit M-11).
+        currentPrice: null,
+        high: null,
+        low: null,
+        variation: null,
         dividends: [],
         sector: entry.sector,
         source: "pending",

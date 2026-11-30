@@ -1,3 +1,8 @@
+/**
+ * Types shared by the server (lib/, api/, server.ts) and the React front (imported as
+ * "@/lib/brvm/types"). This file must stay types-only: no runtime value.
+ */
+
 export type DividendStatus = "a_jour" | "en_attente" | "interrompu" | "aucun";
 
 export interface DividendHistory {
@@ -11,14 +16,16 @@ export interface StockData {
   symbol: string;
   country: string;
   sector: string;
-  currentPrice: number;
-  high: number;
-  low: number;
-  variation: number;
+  /** Market data is `null` for a "pending" stock that was never quoted. */
+  currentPrice: number | null;
+  high: number | null;
+  low: number | null;
+  variation: number | null;
   dividends: DividendHistory[];
   streak: number;
   dividendStatus?: DividendStatus;
-  latestDividend: number;
+  /** Dividend for the latest paid year among N-1 and N-2. */
+  latestDividend: number | null;
   lastUpdated: string;
   source: "scraped" | "fallback" | "pending";
 }
@@ -69,13 +76,26 @@ export interface BulletinItem {
   url: string;
 }
 
-export interface BulletinAnalysis {
-  analysis: string;
-  sources: { title: string; uri: string }[];
+/** Web source cited by an AI bulletin analysis. */
+export interface BulletinSource {
+  title: string;
+  uri: string;
 }
 
-export const SCRAPE_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-};
+export interface BulletinAnalysis {
+  analysis: string;
+  sources: BulletinSource[];
+}
+
+/** Body returned by GET /api/brvm30/stocks. */
+export interface BRVMResponse {
+  success: boolean;
+  stocks: StockData[];
+  lastSync: string;
+  isSyncing: boolean;
+  message?: string;
+  brvm30Url?: string;
+  compositionVersion?: string;
+  /** Pending composition awaiting operator confirmation. */
+  compositionUpdate?: PendingComposition | null;
+}

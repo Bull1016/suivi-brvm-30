@@ -18,6 +18,13 @@ export type SeedStock = {
   source: "pending";
 };
 
+/** HTTP headers sent by every scraper (Sika Finance, BRVM). */
+export const SCRAPE_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+};
+
 export const BRVM_SECTORS: Record<number, string> = {
   194: "Consommation de Base",
   195: "Consommation Discrétionnaire",

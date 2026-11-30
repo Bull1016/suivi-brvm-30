@@ -1,6 +1,6 @@
 import React from "react";
 import { AlertTriangle, ExternalLink } from "lucide-react";
-import { CompositionEntry, PendingComposition, StockData } from "../types";
+import type { CompositionEntry, PendingComposition, StockData } from "@/lib/brvm/types";
 
 /** Entrants and leavers between the served stocks and a candidate composition. */
 export function diffComposition(

@@ -11,15 +11,34 @@ import {
   SYMBOL_ALIASES,
 } from "./constants.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
-import type { BrvmState, PendingComposition, StockData } from "./types.js";
+import type { BrvmState, BulletinAnalysis, BulletinItem, PendingComposition, StockData } from "./types.js";
 
 const KEY_STATE = "brvm:state";
 const KEY_SYNCING = "brvm:syncing";
-const KEY_DESCRIPTIONS = "brvm:descriptions";
 const KEY_SECTORS = "brvm:sectors";
 const KEY_DIV_CURSOR = "brvm:div-cursor";
-/** Builds the Redis key for a dated bulletin analysis. */
-const KEY_BULLETIN = (dateCode: string) => `brvm:bulletin:${dateCode}`;
+
+/** Redis keys of the AI and bulletin caches, shared with scripts/purge-cache.ts (audit M-05). */
+export const CACHE_KEYS = {
+  /** One key per company description, "SYMB.pays". */
+  description: (key: string) => `brvm:description:${key}`,
+  descriptionPattern: "brvm:description:*",
+  /** Hash used before Sprint 2, without expiration; removed by `cache:purge --legacy`. */
+  legacyDescriptions: "brvm:descriptions",
+  /** One key per bulletin analysis, "AAAAMMJJ". */
+  bulletinAnalysis: (dateCode: string) => `brvm:bulletin:${dateCode}`,
+  bulletinAnalysisPattern: "brvm:bulletin:*",
+  /** List of the latest official bulletins (BOC). */
+  bulletinList: "brvm:bulletins",
+} as const;
+
+const DAY_SECONDS = 24 * 60 * 60;
+/** Lifetime of a cached company description (AI-generated or seed). */
+export const DESCRIPTION_TTL_SECONDS = 30 * DAY_SECONDS;
+/** Lifetime of a cached bulletin analysis. */
+export const BULLETIN_ANALYSIS_TTL_SECONDS = 30 * DAY_SECONDS;
+/** Lifetime of the cached list of bulletins. */
+export const BULLETIN_LIST_TTL_SECONDS = 60 * 60;
 
 /** Lifetime of the state lock: bounds a crashed holder, above the 60 s function limit. */
 const STATE_LOCK_TTL_SECONDS = 90;
@@ -58,11 +77,31 @@ const COMPOSITION_CONTROL_FIELDS = [
 ] as const satisfies readonly (keyof BrvmState)[];
 
 
+/** In-memory cache entry with the same lifetime as its Redis counterpart. */
+type Expiring<T> = { value: T; expiresAt: number };
+
 let memoryState: BrvmState | null = null;
-let memoryDescriptions: Record<string, string> = {};
+let seedDescriptions: Record<string, string> | null = null;
+const memoryDescriptions = new Map<string, Expiring<string>>();
 let memorySectors: Record<string, string> | null = null;
 let memoryDivCursor = 0;
-const memoryBulletins = new Map<string, { analysis: string; sources: { title: string; uri: string }[] }>();
+const memoryBulletins = new Map<string, Expiring<BulletinAnalysis>>();
+
+/** Returns a live in-memory entry, dropping it once expired. */
+function readExpiring<T>(map: Map<string, Expiring<T>>, key: string): T | null {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    map.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+/** Stores an in-memory entry for `ttlSeconds`. */
+function writeExpiring<T>(map: Map<string, Expiring<T>>, key: string, value: T, ttlSeconds: number): void {
+  map.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
+}
 
 let redisClient: Redis | null | undefined;
 
@@ -114,10 +153,7 @@ function getRedis(): Redis | null {
 /** Builds the initial stock collection from repository defaults. */
 function seedStocksFromDefaults(): StockData[] {
   // Every seeded stock is "pending" with null market data (no invented price).
-  // StockData does not model nullable prices yet (audit M-11), hence the explicit conversion.
-  return DEFAULT_BRVM_30_STOCKS.map((s) =>
-    processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
-  );
+  return DEFAULT_BRVM_30_STOCKS.map((s) => processStockDividends(s));
 }
 
 /** Reads and parses a JSON seed file from supported runtime locations. */
@@ -422,31 +458,33 @@ export async function saveSectorMap(map: Record<string, string>): Promise<void> 
   }
 }
 
-/** Returns a cached company description by its normalized key. */
+/**
+ * Returns a cached company description by its normalized key ("SYMB.pays"). A description
+ * shipped in data/company_descriptions.json is cached again (30 days) on first read.
+ */
 export async function getDescription(key: string): Promise<string | null> {
   const redis = getRedis();
   if (redis) {
-    const fromRedis = await redis.hget<string>(KEY_DESCRIPTIONS, key);
+    const fromRedis = await redis.get<string>(CACHE_KEYS.description(key));
     if (fromRedis) return fromRedis;
   }
 
-  if (Object.keys(memoryDescriptions).length === 0) {
-    memoryDescriptions = loadSeedDescriptions();
-    const redis2 = getRedis();
-    if (redis2 && Object.keys(memoryDescriptions).length > 0) {
-      await redis2.hset(KEY_DESCRIPTIONS, memoryDescriptions);
-    }
-  }
+  const fromMemory = readExpiring(memoryDescriptions, key);
+  if (fromMemory) return fromMemory;
 
-  return memoryDescriptions[key] ?? null;
+  seedDescriptions ??= loadSeedDescriptions();
+  const seeded = seedDescriptions[key];
+  if (!seeded) return null;
+  await saveDescription(key, seeded);
+  return seeded;
 }
 
-/** Saves a company description to memory and Redis. */
+/** Saves a company description to memory and Redis, both expiring after 30 days. */
 export async function saveDescription(key: string, description: string): Promise<void> {
-  memoryDescriptions[key] = description;
+  writeExpiring(memoryDescriptions, key, description, DESCRIPTION_TTL_SECONDS);
   const redis = getRedis();
   if (redis) {
-    await redis.hset(KEY_DESCRIPTIONS, { [key]: description });
+    await redis.set(CACHE_KEYS.description(key), description, { ex: DESCRIPTION_TTL_SECONDS });
   }
 }
 
@@ -470,25 +508,38 @@ export async function setDivCursor(index: number): Promise<void> {
 }
 
 /** Returns a cached analysis for the requested bulletin date. */
-export async function getBulletinAnalysis(dateCode: string) {
+export async function getBulletinAnalysis(dateCode: string): Promise<BulletinAnalysis | null> {
   const redis = getRedis();
   if (redis) {
-    return await redis.get<{ analysis: string; sources: { title: string; uri: string }[] }>(
-      KEY_BULLETIN(dateCode)
-    );
+    return await redis.get<BulletinAnalysis>(CACHE_KEYS.bulletinAnalysis(dateCode));
   }
-  return memoryBulletins.get(dateCode) ?? null;
+  return readExpiring(memoryBulletins, dateCode);
 }
 
-/** Saves a bulletin analysis to memory and Redis. */
-export async function saveBulletinAnalysis(
-  dateCode: string,
-  payload: { analysis: string; sources: { title: string; uri: string }[] }
-): Promise<void> {
-  memoryBulletins.set(dateCode, payload);
+/** Saves a bulletin analysis to memory and Redis, both expiring after 30 days. */
+export async function saveBulletinAnalysis(dateCode: string, payload: BulletinAnalysis): Promise<void> {
+  writeExpiring(memoryBulletins, dateCode, payload, BULLETIN_ANALYSIS_TTL_SECONDS);
   const redis = getRedis();
   if (redis) {
-    await redis.set(KEY_BULLETIN(dateCode), payload);
+    await redis.set(CACHE_KEYS.bulletinAnalysis(dateCode), payload, { ex: BULLETIN_ANALYSIS_TTL_SECONDS });
+  }
+}
+
+/** Bulletin list shared between instances through Redis, with its scraping time. */
+export type CachedBulletinList = { data: BulletinItem[]; fetchedAt: number };
+
+/** Returns the bulletin list cached in Redis (null without Redis or once expired). */
+export async function getCachedBulletinList(): Promise<CachedBulletinList | null> {
+  const redis = getRedis();
+  if (!redis) return null;
+  return await redis.get<CachedBulletinList>(CACHE_KEYS.bulletinList);
+}
+
+/** Saves the bulletin list in Redis for one hour, so cold instances do not scrape again. */
+export async function saveCachedBulletinList(list: CachedBulletinList): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(CACHE_KEYS.bulletinList, list, { ex: BULLETIN_LIST_TTL_SECONDS });
   }
 }
 
