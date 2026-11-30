@@ -4,6 +4,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import { mountExpressRoutes } from "./lib/brvm/adapters.js";
 import { warnIfRedisMissingInProduction } from "./lib/brvm/http.js";
+import { securityHeaders } from "./lib/brvm/security-headers.js";
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
@@ -17,6 +18,9 @@ app.set("trust proxy",
     ? TRUST_PROXY
     : false,
 );
+
+// Security headers (audit M-10); the same values are declared in vercel.json.
+app.use(securityHeaders(process.env.NODE_ENV === "production"));
 
 // Same routes, auth, rate limits and error format as the Vercel functions (lib/brvm/routes.ts).
 // JSON bodies are parsed only by the routes that read one.
