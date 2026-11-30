@@ -559,11 +559,13 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
 - [ ] Fixtures HTML pour les scrapers
 
 ### Sprint 2 — Maintenabilité (3–4 jours)
-- [ ] M-02 table de routes unique Express/Vercel
-- [ ] M-08 découpage de `App.tsx` en hooks (ou TanStack Query)
-- [ ] M-11 types partagés, prix nullables
-- [ ] B-04 ESLint
-- [ ] M-04 / M-05 rate limit par profil, TTL des caches IA
+> Réalisé selon [PLAN_SPRINT_2.md](PLAN_SPRINT_2.md).
+- [x] M-02 table de routes unique Express/Vercel (`lib/brvm/routes.ts`)
+- [x] M-03 messages d'erreur génériques + `errorId` (ajouté au sprint)
+- [x] M-08 découpage de `App.tsx` en hooks maison (`src/hooks/`)
+- [x] M-11 types partagés, prix nullables
+- [x] B-04 ESLint, bloquant sur les erreurs dans `npm run lint`
+- [x] M-04 / M-05 rate limit par profil, TTL des caches IA, `npm run cache:purge`
 
 ### Sprint 3 — Qualité produit
 - [ ] M-06 descriptions sourcées

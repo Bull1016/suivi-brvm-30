@@ -154,8 +154,8 @@ En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId`
 | Commande | Description |
 |---|---|
 | `npm run dev` | Serveur de développement (Express + Vite) |
-| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) |
-| `npm run lint:eslint` | ESLint (TypeScript + règles des hooks React) |
+| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) puis ESLint ; échoue sur toute erreur (les avertissements ne bloquent pas). Exécuté par la CI |
+| `npm run lint:eslint` | ESLint seul (TypeScript + règles des hooks React) |
 | `npm run cache:purge -- <options>` | Purge des caches IA dans Redis (descriptions, analyses de BOC, liste des BOC) ; sans option, affiche l'usage |
 | `npm test` | Suite de tests unitaires Vitest |
 | `npm run build` | Compilation frontend Vite |
