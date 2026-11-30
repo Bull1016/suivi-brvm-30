@@ -12,6 +12,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Non bloquant pour l'instant (audit A-06) : les vulnérabilités restantes
+      # exigent une montée majeure de @vercel/node, planifiée plus tard.
+      - run: npm audit --audit-level=high
+        continue-on-error: true
       - run: npm run lint
       - run: npm test
       - run: npm run build
