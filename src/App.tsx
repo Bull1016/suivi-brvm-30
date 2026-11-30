@@ -561,7 +561,6 @@ export default function App() {
         <CompositionUpdateBanner
           compositionUpdate={compositionUpdate}
           currentStocks={stocks}
-          onConfirmed={fetchStocks}
         />
 
         {/* Tab navigation */}

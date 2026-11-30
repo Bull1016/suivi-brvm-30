@@ -11,7 +11,7 @@ import {
   analyzeBulletin,
 } from "./lib/brvm/service.js";
 import { scrapeOfficialBulletins } from "./lib/brvm/bulletins.js";
-import { checkRateLimit, isCronAuthorized } from "./lib/brvm/http.js";
+import { checkConfirmRateLimit, checkRateLimit, isAdminAuthorized } from "./lib/brvm/http.js";
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
@@ -67,12 +67,15 @@ app.post("/api/brvm30/sync-dividends/:symbol", async (req, res) => {
   }
 });
 
-// Composition confirmation is an operator action: it requires the CRON_SECRET token
-// and is never reachable from the public "Actualiser" flow.
+// Composition confirmation is an operator action: it requires the ADMIN_TOKEN operator
+// token (distinct from CRON_SECRET), is rate limited, and is never reachable from "Actualiser".
 app.post("/api/brvm30/confirm-composition", async (req, res) => {
   try {
-    if (!isCronAuthorized(req)) {
-      return res.status(401).json({ success: false, message: "Non autorisé. Jeton CRON_SECRET invalide." });
+    if (!(await checkConfirmRateLimit(getCallerIp(req)))) {
+      return res.status(429).json({ success: false, message: "Trop de tentatives. Réessayez dans 15 minutes." });
+    }
+    if (!isAdminAuthorized(req)) {
+      return res.status(401).json({ success: false, message: "Non autorisé. Jeton opérateur invalide." });
     }
     const rawId = req.body?.id;
     const result = await confirmComposition(typeof rawId === "string" ? rawId.trim() : "");

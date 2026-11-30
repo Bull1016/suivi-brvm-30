@@ -1,0 +1,166 @@
+import React from "react";
+import { ArrowLeft, Check, ExternalLink, KeyRound } from "lucide-react";
+import { BRVMResponse, PendingComposition, StockData } from "../types";
+import { diffComposition } from "./CompositionUpdateBanner";
+
+/**
+ * Operator page (/admin): reviews the composition candidate extracted from the official
+ * avis and activates it with the ADMIN_TOKEN. The token is sent once and never stored.
+ */
+export const AdminPage: React.FC = () => {
+  const [candidate, setCandidate] = React.useState<PendingComposition | null>(null);
+  const [stocks, setStocks] = React.useState<StockData[]>([]);
+  const [compositionVersion, setCompositionVersion] = React.useState<string>("");
+  const [isLoading, setIsLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [token, setToken] = React.useState("");
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [message, setMessage] = React.useState<{ text: string; ok: boolean } | null>(null);
+
+  const load = React.useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch("/api/brvm30/stocks", { cache: "no-store" });
+      const data: BRVMResponse = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || "Chargement impossible.");
+      setCandidate(data.compositionUpdate ?? null);
+      setStocks(data.stocks);
+      setCompositionVersion(data.compositionVersion ?? "");
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "Chargement impossible.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    load();
+  }, [load]);
+
+  const confirm = async () => {
+    if (!candidate) return;
+    setIsSubmitting(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/brvm30/confirm-composition", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ id: candidate.id }),
+      });
+      const data = await res.json();
+      const ok = res.ok && Boolean(data.success);
+      setMessage({ text: data.message || (ok ? "Composition confirmée." : "Confirmation refusée."), ok });
+      if (ok) {
+        setToken("");
+        await load();
+      }
+    } catch {
+      setMessage({ text: "Erreur réseau lors de la confirmation.", ok: false });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const diff = candidate ? diffComposition(candidate, stocks) : null;
+
+  return (
+    <div className="min-h-screen bg-[#E4E3E0] text-[#141414] font-sans antialiased pb-12">
+      <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 space-y-6 font-mono text-xs">
+        <a href="/" className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          Retour au tableau
+        </a>
+
+        <header className="space-y-1">
+          <h1 className="text-xl font-bold uppercase tracking-wider font-sans">Administration — composition BRVM 30</h1>
+          <p className="text-[#141414]/80">
+            Composition active : {compositionVersion ? `avis n°${compositionVersion}` : "inconnue"}
+          </p>
+        </header>
+
+        {isLoading && <p role="status">Chargement…</p>}
+        {loadError && (
+          <p role="alert" className="text-rose-800">
+            {loadError}
+          </p>
+        )}
+
+        {!isLoading && !loadError && !candidate && (
+          <p className="border-2 border-[#141414] bg-white p-3">Aucune composition n'est en attente de confirmation.</p>
+        )}
+
+        {candidate && diff && (
+          <section
+            aria-labelledby="candidate-title"
+            className="bg-amber-50 border-2 border-[#141414] shadow-[3px_3px_0px_#141414] p-3 sm:p-4 space-y-3"
+          >
+            <h2 id="candidate-title" className="font-bold uppercase tracking-wider">
+              Candidate — avis n°{candidate.avis} du {candidate.date}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="border border-[#141414]/30 bg-white p-2">
+                <p className="font-bold uppercase text-emerald-800">Entrants ({diff.entrants.length})</p>
+                <p className="break-words">{diff.entrants.map((s) => s.symbol).join(", ") || "Aucun"}</p>
+              </div>
+              <div className="border border-[#141414]/30 bg-white p-2">
+                <p className="font-bold uppercase text-rose-800">Sortants ({diff.leavers.length})</p>
+                <p className="break-words">{diff.leavers.map((s) => s.symbol).join(", ") || "Aucun"}</p>
+              </div>
+            </div>
+            <a
+              href={candidate.archivedPdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline"
+            >
+              Contrôler l'avis officiel avant de confirmer
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            </a>
+
+            <form
+              className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center"
+              onSubmit={(e) => {
+                e.preventDefault();
+                confirm();
+              }}
+            >
+              <label htmlFor="admin-token" className="sr-only">
+                Jeton opérateur
+              </label>
+              <div className="relative flex-1 min-w-[200px]">
+                <KeyRound
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141414]/60"
+                  aria-hidden="true"
+                />
+                <input
+                  id="admin-token"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Jeton opérateur"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  className="w-full h-11 bg-white border-2 border-[#141414] pl-9 pr-2 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isSubmitting || token.trim() === ""}
+                className="h-11 px-3.5 bg-[#141414] text-[#E4E3E0] border-2 border-[#141414] font-bold uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" aria-hidden="true" />
+                {isSubmitting ? "Confirmation…" : "Confirmer"}
+              </button>
+            </form>
+          </section>
+        )}
+
+        {message && (
+          <p role="status" className={message.ok ? "text-emerald-800" : "text-rose-800"}>
+            {message.text}
+          </p>
+        )}
+      </main>
+    </div>
+  );
+};

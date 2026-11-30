@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
@@ -51,13 +52,59 @@ export function queryParam(value: string | string[] | undefined): string {
   return value ?? "";
 }
 
-/** Checks whether a request carries valid Vercel cron authorization. */
-export function isCronAuthorized(req: { method?: string; headers?: HeaderMap }): boolean {
-  const secret = process.env.CRON_SECRET;
-  const authHeader = headerValue(req.headers, "authorization");
+/** Compares a bearer header with a secret in constant time; an empty secret never matches. */
+function bearerMatches(authHeader: string, secret: string | undefined): boolean {
+  if (!secret) return false;
+  // Hashing gives both sides the same length, as timingSafeEqual requires.
+  const provided = createHash("sha256").update(authHeader).digest();
+  const expected = createHash("sha256").update(`Bearer ${secret}`).digest();
+  return timingSafeEqual(provided, expected);
+}
 
-  if (secret && authHeader === `Bearer ${secret}`) return true;
-  return false;
+/** Checks whether a request carries valid Vercel cron authorization (CRON_SECRET). */
+export function isCronAuthorized(req: { method?: string; headers?: HeaderMap }): boolean {
+  return bearerMatches(headerValue(req.headers, "authorization"), process.env.CRON_SECRET);
+}
+
+/** Checks whether a request carries the operator token (ADMIN_TOKEN), distinct from CRON_SECRET. */
+export function isAdminAuthorized(req: { headers?: HeaderMap }): boolean {
+  return bearerMatches(headerValue(req.headers, "authorization"), process.env.ADMIN_TOKEN);
+}
+
+/** Attempts allowed on the operator confirmation route per caller and window. */
+export const CONFIRM_RATE_LIMIT = { maxRequests: 5, windowMs: 15 * 60 * 1000 } as const;
+
+let confirmLimiterInstance: Ratelimit | null | undefined = undefined;
+
+/** Dedicated Upstash limiter: the shared one is fixed at 10 / min (audit M-04). */
+function getConfirmRateLimiter(): Ratelimit | null {
+  if (confirmLimiterInstance !== undefined) return confirmLimiterInstance;
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  confirmLimiterInstance =
+    url && token
+      ? new Ratelimit({
+          redis: new Redis({ url, token }),
+          limiter: Ratelimit.slidingWindow(CONFIRM_RATE_LIMIT.maxRequests, "15 m"),
+          prefix: "ratelimit:confirm",
+        })
+      : null;
+  return confirmLimiterInstance;
+}
+
+/** Limits operator confirmation attempts (5 per 15 min per caller) against token guessing. */
+export async function checkConfirmRateLimit(callerIp?: string): Promise<boolean> {
+  const key = `confirm:${callerIp || "127.0.0.1"}`;
+  const limiter = getConfirmRateLimiter();
+  if (limiter) {
+    try {
+      const { success } = await limiter.limit(key);
+      return success;
+    } catch (e) {
+      console.error("Upstash confirm ratelimit error, falling back to memory:", e);
+    }
+  }
+  return checkRateLimit(key, CONFIRM_RATE_LIMIT.maxRequests, CONFIRM_RATE_LIMIT.windowMs);
 }
 
 /** Checks rate limits for sensitive endpoints (10 requests / minute per caller key). */
