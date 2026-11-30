@@ -89,7 +89,8 @@ function getRedis(): Redis | null {
 
 /** Builds the initial stock collection from repository defaults. */
 function seedStocksFromDefaults(): StockData[] {
-  // Incoming stocks are seeded as "pending" with null market data (no invented price).
+  // Every seeded stock is "pending" with null market data (no invented price).
+  // StockData does not model nullable prices yet (audit M-11), hence the explicit conversion.
   return DEFAULT_BRVM_30_STOCKS.map((s) =>
     processStockDividends(s as unknown as Parameters<typeof processStockDividends>[0])
   );
@@ -113,18 +114,25 @@ function readJsonFile<T>(relativePath: string): T | null {
   return null;
 }
 
+/** Shape of data/stocks_cache.json, the repository seed state. */
+export type SeedCacheFile = {
+  stocks?: StockData[];
+  lastSyncTime?: string;
+  lastSync?: string;
+  compositionVersion?: string;
+  lastAnalyzedAvisUrl?: string;
+  lastCompositionCheckUrl?: string;
+  lastCompositionCheckAt?: string;
+  pendingComposition?: BrvmState["pendingComposition"];
+};
+
 /** Loads the initial stock state from cache data or repository defaults. */
 function loadSeedState(): BrvmState {
-  const cached = readJsonFile<{
-    stocks?: StockData[];
-    lastSyncTime?: string;
-    lastSync?: string;
-    compositionVersion?: string;
-    lastAnalyzedAvisUrl?: string;
-    lastCompositionCheckUrl?: string;
-    lastCompositionCheckAt?: string;
-    pendingComposition?: BrvmState["pendingComposition"];
-  }>("data/stocks_cache.json");
+  return buildSeedState(readJsonFile<SeedCacheFile>("data/stocks_cache.json"));
+}
+
+/** Builds the seed state from the cache file contents, or from the composition when it is missing. */
+export function buildSeedState(cached: SeedCacheFile | null): BrvmState {
   if (cached?.stocks && Array.isArray(cached.stocks) && cached.stocks.length > 0) {
     const lastSyncTime = typeof cached.lastSyncTime === "string" ? cached.lastSyncTime.trim() : "";
     const legacyLastSync = typeof cached.lastSync === "string" ? cached.lastSync.trim() : "";
@@ -169,7 +177,8 @@ export function reconcileState(stored: BrvmState): BrvmState {
       name: seed.name,
       country: seed.country,
       sector: seed.sector || existing.sector,
-      dividends: existing.dividends?.length ? existing.dividends : seed.dividends,
+      // Never fill a missing history from the seed: no data means no dividend.
+      dividends: existing.dividends ?? [],
     };
     return processStockDividends(merged);
   });
