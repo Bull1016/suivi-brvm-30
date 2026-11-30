@@ -86,6 +86,7 @@ COMPOSITION_RETRY_DELAY_SECONDS=3600
 KV_REST_API_URL=
 KV_REST_API_TOKEN=
 CRON_SECRET=
+ADMIN_TOKEN=
 HOST=127.0.0.1
 TRUST_PROXY=0
 REVERSE_PROXY=false
@@ -93,7 +94,9 @@ REVERSE_PROXY=false
 
 Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.0.0.0` pour un accès conteneur/VM. `TRUST_PROXY` est désactivé par défaut. Ne le régler sur le nombre exact de sauts de proxy de confiance (par exemple `1`) avec `REVERSE_PROXY=true` que derrière un proxy qui nettoie `X-Forwarded-For`, avec accès direct à Express bloqué. Sans cette confirmation, la confiance proxy reste désactivée ; un simple avertissement ne suffit pas.
 
-> La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production.
+`CRON_SECRET` ne protège que les routes cron. `ADMIN_TOKEN` est le jeton opérateur qui confirme une nouvelle composition ; sans lui, toute confirmation est refusée.
+
+> La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production. Le seed de secours (`DEFAULT_BRVM_30_STOCKS`) est dérivé automatiquement de `data/brvm30-composition.json` : aucun prix ni dividende n'est écrit en dur dans le code.
 
 ### 2.1 Surveillance de la composition (`BRVM_30_AVIS_URL`)
 
@@ -108,11 +111,11 @@ Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.
 
 Une extraction valide est stockée comme **candidate** (`pendingComposition`) et exposée dans `GET /api/brvm30/stocks` (`compositionUpdate`). Elle n'est jamais appliquée automatiquement : la composition active continue d'être servie, et une bannière « Nouvelle composition détectée » s'affiche avec les entrants et sortants.
 
-La confirmation est une action d'opérateur authentifiée (jeton `CRON_SECRET`, jamais embarqué dans le bundle) :
+La confirmation est une action d'opérateur authentifiée par `ADMIN_TOKEN` (jamais embarqué dans le bundle, limitée à 5 essais par 15 minutes). Elle se fait sur la page **`/admin`**, sans lien depuis l'interface publique, ou en ligne de commande :
 
 ```bash
 curl -X POST https://<domaine>/api/brvm30/confirm-composition \
-  -H "Authorization: Bearer $CRON_SECRET" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"id":"<identifiant de la candidate>"}'
 ```

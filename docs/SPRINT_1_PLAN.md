@@ -41,7 +41,7 @@
 
 Les fixtures passent en premier : elles figent le comportement actuel des scrapers avant que A-04 et M-01 modifient `processStockDividends` et `mergeScrapedQuotes`.
 
-**Préalable technique** : la branche de travail part de `a6dc8ec` (ancien merge, sans contenu propre). Il faut d'abord la recaler sur `origin/main` (`git reset --hard origin/main`, sans perte : vérifié avec `git diff`).
+**Préalable technique** : la branche de travail partait de `a6dc8ec` (ancien merge, sans contenu propre). Elle a été alignée sur `origin/main` par un merge (contenu identique à `main`).
 
 ---
 
@@ -123,7 +123,7 @@ Les fixtures passent en premier : elles figent le comportement actuel des scrape
   - `api/brvm30/confirm-composition.ts` et `server.ts` : `isAdminAuthorized` à la place de `isCronAuthorized`, rate limit **avant** la vérification du jeton, messages sans mention de `CRON_SECRET`.
   - **Coupure nette** : `CRON_SECRET` n'est plus accepté sur cette route.
 - **Front**
-  - `src/App.tsx` : si `window.location.pathname === "/admin"`, rendu d'un nouveau composant `src/components/AdminPage.tsx`, sinon l'application actuelle (pas de routeur ajouté).
+  - `src/main.tsx` : si `window.location.pathname === "/admin"`, rendu d'un nouveau composant `src/components/AdminPage.tsx`, sinon l'application actuelle (pas de routeur ajouté). Fait dans `main.tsx` plutôt que dans `App.tsx` pour ne pas placer de retour anticipé au milieu des hooks d'`App`.
   - `AdminPage` : récupère la candidate via `/api/brvm30/stocks` (`compositionUpdate`), affiche entrants / sortants et lien du PDF, champ jeton (type `password`, `autocomplete="off"`, jamais stocké), bouton de confirmation, message de résultat. Page sans lien depuis l'UI publique.
   - `CompositionUpdateBanner.tsx` : suppression du champ et du bouton. La bannière reste informative (« en attente de confirmation par un opérateur »).
 - **Déploiement**
