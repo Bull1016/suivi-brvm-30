@@ -213,19 +213,23 @@ Sans Redis, tout fonctionne en mémoire (l'état repart du seed à chaque redém
 
 ## 5. Référence de l'API
 
-| Route | Méthode | Auth | Rate limit | Cache HTTP | Express | Vercel |
-|---|---|---|---|---|---|---|
-| `/api/brvm30/stocks` | GET | — | — | `s-maxage=60, swr=30` | ✅ | ✅ (toute méthode acceptée) |
-| `/api/brvm30/sync` | POST | — | `sync:<ip>` (Express) / `<ip>` (Vercel) + cooldown global 2 min | — | ✅ | ✅ |
-| `/api/brvm30/sync` | GET | `Bearer CRON_SECRET` | — | — | ❌ absent | ✅ (cron 01:00) |
-| `/api/brvm30/sync-dividends/:symbol` | POST | — | `divs:<ip>` | — | ✅ | ✅ |
-| `/api/brvm30/sync-dividends-cron` | GET/POST | `Bearer CRON_SECRET` | — | — | ❌ absent | ✅ (cron 02:00) |
-| `/api/brvm30/company-description/:symbol/:country` | GET | — | `desc:<ip>` (sur cache manquant) | — | ✅ | ✅ |
-| `/api/brvm30/confirm-composition` | POST `{id}` | `Bearer CRON_SECRET` | ❌ aucun | — | ✅ | ✅ |
-| `/api/brvm/bulletins` | GET | — | — | `s-maxage=300, swr=60` | ✅ | ✅ |
-| `/api/brvm/analyze-bulletin/:date?url=` | GET | — | `boc:<ip>` (sur cache manquant) | — | ✅ | ✅ |
+> **Mis à jour au Sprint 2 (M-02, M-03)** : toutes les routes sont déclarées une seule fois dans `lib/brvm/routes.ts` ; `server.ts` et les fichiers `api/` en sont générés (`lib/brvm/adapters.ts`). Express et Vercel exposent donc les mêmes routes, avec la même auth, les mêmes clés de rate limit, le même 405 et le même format d'erreur.
 
-Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les services renvoient `{ status, body }` et les adaptateurs se contentent de les relayer — **c'est le bon patron, à conserver**.
+| Route | Méthode | Auth | Rate limit | Cache HTTP |
+|---|---|---|---|---|
+| `/api/brvm30/stocks` | GET | — | — | `s-maxage=60, swr=30` |
+| `/api/brvm30/sync` | POST | — | `sync:<ip>` + cooldown global 2 min | — |
+| `/api/brvm30/sync` | GET | `Bearer CRON_SECRET` | — | — (cron 01:00) |
+| `/api/brvm30/sync-dividends/:symbol` | POST | — | `divs:<ip>` | — |
+| `/api/brvm30/sync-dividends-cron` | GET/POST | `Bearer CRON_SECRET` | — | — (cron 02:00) |
+| `/api/brvm30/company-description/:symbol/:country` | GET | — | `desc:<ip>` (sur cache manquant) | — |
+| `/api/brvm30/confirm-composition` | POST `{id}` | `Bearer ADMIN_TOKEN` | `confirm:<ip>` (5 / 15 min) | — |
+| `/api/brvm/bulletins` | GET | — | — | `s-maxage=300, swr=60` |
+| `/api/brvm/analyze-bulletin/:date?url=` | GET | — | `boc:<ip>` (sur cache manquant) | — |
+
+Toute autre méthode sur ces chemins renvoie 405 avec l'en-tête `Allow`. Les erreurs ne sont jamais mises en cache (`Cache-Control: no-store`).
+
+Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les services renvoient `{ status, body }` et les adaptateurs se contentent de les relayer — **c'est le bon patron, à conserver**. Une erreur inattendue renvoie un message générique et un `errorId`, l'erreur complète n'étant que journalisée (M-03).
 
 ---
 
@@ -604,7 +608,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/brvm30/sync
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/brvm30/sync-dividends-cron
 ```
-En local, ces routes GET n'existent pas (voir M-02) : utiliser `POST /api/brvm30/sync`.
+Depuis le Sprint 2 (M-02), ces routes existent aussi en local : remplacer `https://<domaine>` par `http://127.0.0.1:3000`.
 
 ### 12.4 Diagnostiquer un scraper cassé
 1. `npx tsx scripts/check-sectors.ts` pour les secteurs.

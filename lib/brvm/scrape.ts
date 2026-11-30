@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
+import { BusinessError } from "./errors.js";
 import type { DividendHistory, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
@@ -206,7 +207,7 @@ export async function scrapeStockDividends(symbol: string, country: string): Pro
   }
   const parsed = parseDividendsFromHtml(html);
   if (parsed.length === 0) {
-    throw new Error("Aucun tableau de dividendes n'a pu être extrait de la page.");
+    throw new BusinessError("Aucun tableau de dividendes n'a pu être extrait de la page.");
   }
   return dividendsForRollingWindow(parsed);
 }

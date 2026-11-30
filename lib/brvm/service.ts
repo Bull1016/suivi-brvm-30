@@ -26,6 +26,7 @@ import {
 import { scrapeOfficialBulletins, validateBulletinUrlForDateCode } from "./bulletins.js";
 import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
+import { BusinessError, internalError } from "./errors.js";
 import type { StockData } from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
@@ -119,7 +120,7 @@ async function runQuotationSync() {
     }
 
     if (scraped.length === 0) {
-      throw new Error("Aucune cotation n'a pu être extraite de Sika Finance.");
+      throw new BusinessError("Aucune cotation n'a pu être extraite de Sika Finance.");
     }
 
     const lastSync = new Date().toISOString();
@@ -128,7 +129,7 @@ async function runQuotationSync() {
     const minRequired = Math.ceil(stocks.length * 0.9); // At least 90% (27/30)
 
     if (scrapedCount < minRequired) {
-      throw new Error(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
+      throw new BusinessError(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
     }
 
     await saveState({ ...state, stocks, lastSync });
@@ -153,13 +154,13 @@ async function runQuotationSync() {
       },
     };
   } catch (error) {
-    return {
-      status: 500 as const,
-      body: {
-        success: false,
-        message: `La synchronisation a échoué: ${(error as Error).message}`,
-      },
-    };
+    if (error instanceof BusinessError) {
+      return {
+        status: 500 as const,
+        body: { success: false, message: `La synchronisation a échoué: ${error.message}` },
+      };
+    }
+    return internalError(error, "La synchronisation a échoué.", "Quotation sync");
   }
 }
 
@@ -189,13 +190,13 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
     // Scraping happens outside the lock: only the write below is serialized.
     dividends = await scrapeStockDividends(stock.symbol, stock.country);
   } catch (error) {
-    return {
-      status: 500 as const,
-      body: {
-        success: false,
-        message: `La synchronisation des dividendes a échoué: ${(error as Error).message}`,
-      },
-    };
+    if (error instanceof BusinessError) {
+      return {
+        status: 500 as const,
+        body: { success: false, message: `La synchronisation des dividendes a échoué: ${error.message}` },
+      };
+    }
+    return internalError(error, "La synchronisation des dividendes a échoué.", `Dividend sync ${stock.symbol}`);
   }
 
   try {
@@ -342,6 +343,12 @@ export async function companyDescription(symbol: string, country: string, caller
       source,
     },
   };
+}
+
+/** Returns the latest official BRVM bulletins (BOC). */
+export async function listBulletins() {
+  const bulletins = await scrapeOfficialBulletins();
+  return { status: 200 as const, body: { success: true, bulletins } };
 }
 
 /** Evaluates and returns analysis for an official BRVM bulletin. Checks rate limit ONLY on cache miss. */

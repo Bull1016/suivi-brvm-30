@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import type { BRVMResponse, BulletinItem, PendingComposition, StockData } from "@/lib/brvm/types";
+import { apiErrorMessage } from "./utils/api";
 import {
   DEFAULT_SYMBOL_SECTOR_FALLBACK
 } from "./constants/brvmData";
@@ -188,7 +189,7 @@ export default function App() {
           if (updated) setSelectedStock(updated);
         }
       } else {
-        setError(data.message || "Une erreur est survenue");
+        setError(apiErrorMessage(data, "Une erreur est survenue"));
       }
     } catch (err) {
       if (requestSequence !== stocksRequestSequenceRef.current) return;
@@ -227,7 +228,7 @@ export default function App() {
         showStatus("Mise à jour des cotations terminée avec succès !", "success");
       } else {
         setIsSyncing(false);
-        showStatus(data.message || "Échec de la synchronisation", "error");
+        showStatus(apiErrorMessage(data, "Échec de la synchronisation"), "error");
       }
     } catch (err) {
       stocksRequestSequenceRef.current += 1;
@@ -253,7 +254,7 @@ export default function App() {
           setSelectedStock(data.stock);
         }
       } else {
-        setDividendUpdateMsg(`Échec : ${data.message}`);
+        setDividendUpdateMsg(`Échec : ${apiErrorMessage(data, "erreur inconnue")}`);
       }
     } catch (err) {
       setDividendUpdateMsg("Erreur réseau lors de la mise à jour.");
@@ -381,7 +382,7 @@ export default function App() {
         }
       } else {
         if (selectedBulletinRef.current?.dateCode === bulletin.dateCode) {
-          setAnalysisError(data.message || "Erreur lors de la génération de l'analyse.");
+          setAnalysisError(apiErrorMessage(data, "Erreur lors de la génération de l'analyse."));
         }
       }
     } catch (e: any) {

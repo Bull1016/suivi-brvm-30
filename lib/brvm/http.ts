@@ -52,6 +52,28 @@ export function queryParam(value: string | string[] | undefined): string {
   return value ?? "";
 }
 
+/** Request fields needed to resolve the caller IP on Express or Vercel. */
+type IpSource = {
+  headers?: HeaderMap;
+  socket?: { remoteAddress?: string };
+  /** Express `req.ip`, which honors the "trust proxy" setting. */
+  ip?: string;
+};
+
+/** IP used when the platform gives none, so a rate limit still applies. */
+const UNKNOWN_CALLER_IP = "127.0.0.1";
+
+/**
+ * Resolves the caller IP. On Vercel, the platform header `x-vercel-forwarded-for` is
+ * trusted; on Express, `req.ip` is used so the fail-closed proxy setting applies.
+ */
+export function getCallerIp(req: IpSource, platform: "vercel" | "express"): string {
+  if (platform === "vercel") {
+    return headerValue(req.headers, "x-vercel-forwarded-for") || req.socket?.remoteAddress || UNKNOWN_CALLER_IP;
+  }
+  return req.ip || req.socket?.remoteAddress || UNKNOWN_CALLER_IP;
+}
+
 /** Compares a bearer header with a secret in constant time; an empty secret never matches. */
 function bearerMatches(authHeader: string, secret: string | undefined): boolean {
   if (!secret) return false;

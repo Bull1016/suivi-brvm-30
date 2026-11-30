@@ -56,8 +56,10 @@
 docs/                                # Documents officiels (avis-191-2026.pdf, avis-289-2026.pdf)
 data/                                # Configuration de référence (brvm30-composition.json, seed)
 lib/brvm/                            # Logique métier (scrape, Redis, Gemini, process)
+lib/brvm/routes.ts                   # Table unique des routes de l'API (Express et Vercel)
+lib/brvm/types.ts                    # Types partagés serveur + front (import "@/lib/brvm/types")
 src/                                 # Interface React + composants
-api/                                 # Handlers Vercel Serverless
+api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
 ```
 
@@ -134,6 +136,16 @@ npm run dev
 Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes sont configurées :
 - `0 1 * * *` (`/api/brvm30/sync`) : Synchronisation quotidienne des cotations.
 - `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de dividendes.
+
+Les deux routes existent aussi sur le serveur Express local (même table de routes) et se déclenchent à la main avec le jeton :
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/brvm30/sync
+```
+
+Pour ajouter ou modifier une route, éditer uniquement `lib/brvm/routes.ts` ; pour une nouvelle route Vercel, créer en plus le fichier `api/…` d'une ligne (`export default toVercelHandler("<chemin>")`). Le test `tests/routes.test.ts` vérifie que les deux restent alignés.
+
+En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
 
 ---
 
