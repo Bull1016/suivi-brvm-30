@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, X, SlidersHorizontal, Layers, RotateCcw } from "lucide-react";
+import { Search, X, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import type { StockData } from "@/lib/brvm/types";
 

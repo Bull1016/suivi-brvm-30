@@ -96,7 +96,7 @@ describe("Composition confirmation UI (audit A-05)", () => {
   });
 
   it("admin page sends the typed token and reloads after confirmation", async () => {
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       if (url === "/api/brvm30/confirm-composition") {
         return new Response(JSON.stringify({ success: true, message: "Composition 300-2027 activée." }), {
           status: 200,

@@ -1,5 +1,5 @@
 import React from "react";
-import { RefreshCw, TrendingUp, FileText, Sparkles } from "lucide-react";
+import { RefreshCw, FileText, Sparkles } from "lucide-react";
 import { formatDate } from "../utils/formatters";
 
 interface HeaderProps {

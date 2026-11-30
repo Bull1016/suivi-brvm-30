@@ -130,7 +130,7 @@ export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
     const tds = $(tr).find("td");
     if (tds.length < 8) return;
 
-    const cleanText = (elem: cheerio.Cheerio<any>) =>
+    const cleanText = (elem: ReturnType<typeof $>) =>
       elem.text().replace(/\s+/g, "").replace(/&nbsp;/g, "").replace("%", "").trim();
 
     const highText = cleanText($(tds[2]));
