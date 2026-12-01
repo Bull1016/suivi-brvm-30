@@ -65,7 +65,8 @@ async function headersFor(nodeEnv: string, urlPath: string): Promise<Headers> {
 }
 
 describe("Express security headers (M-10)", () => {
-  it.each(["/", "/api/brvm30/stocks"])("sends the full policy in production on %s", async (urlPath) => {
+  // Only an API route: "/" needs dist/, which CI builds after the tests.
+  it.each(["/api/brvm30/stocks"])("sends the full policy in production on %s", async (urlPath) => {
     const headers = await headersFor("production", urlPath);
     expect(parseCsp(headers.get("content-security-policy"))).toEqual(CSP_DIRECTIVES);
     expect(headers.get("x-content-type-options")).toBe("nosniff");
