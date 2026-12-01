@@ -189,6 +189,7 @@ En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId`
 | `npm run lint` | Type-check TypeScript (`tsc --noEmit`) puis ESLint ; échoue sur toute erreur (les avertissements ne bloquent pas). Exécuté par la CI |
 | `npm run lint:eslint` | ESLint seul (TypeScript + règles des hooks React) |
 | `npm run cache:purge -- <options>` | Purge des caches IA dans Redis (descriptions, analyses de BOC, liste des BOC) ; sans option, affiche l'usage |
+| `npm run check:sectors` | Diagnostic : compare les secteurs scrapés sur brvm.org à ceux de `data/brvm30-composition.json` (code de sortie 1 en cas d'écart) |
 | `npm test` | Suite de tests unitaires Vitest |
 | `npm run build` | Compilation frontend Vite |
 | `npm run start` | Serveur de production Express |
