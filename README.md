@@ -13,6 +13,9 @@
 - Drapeau SVG du pays affiché devant le nom de chaque entreprise (🇸🇳, 🇨🇮, 🇧🇫, 🇧🇯, 🇹🇬, 🇲🇱, 🇳🇪).
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
+- **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
+- **Comparateur** : depuis la fiche d'un titre, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas ouvre la comparaison côte à côte dès 2 titres. La sélection n'est pas conservée au rechargement.
+- **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
 - Calcul dynamique de la régularité des versements sur un cycle glissant de **5 ans** (`année actuelle - 1`).
@@ -34,6 +37,7 @@
 ### Intelligence Artificielle & Sécurité
 - **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** ; les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
 - **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
+- **En-têtes de sécurité** : Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy` et HSTS. Express les pose avec `helmet` (`lib/brvm/security-headers.ts`, CSP et HSTS en production seulement à cause du HMR de Vite) ; Vercel les déclare dans le bloc `headers` de `vercel.json`. Les deux listes sont maintenues séparément et vérifiées par `tests/security-headers.test.ts`. Aucun script inline n'est autorisé : le thème est appliqué avant le rendu par `public/theme-init.js`.
 
 ---
 
@@ -46,7 +50,7 @@
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Framer Motion (`motion`), Lucide React |
 | **API production** | Fonctions serverless Vercel (`api/`) |
 | **API locale** | Express + Vite middleware (`server.ts`) |
-| **Cache & Persistance** | Upstash Redis (Vercel KV) + Seed JSON réconcilié |
+| **Cache & Persistance** | Upstash Redis (Vercel KV) + Seed JSON réconcilié (voir « Données dans Redis ») |
 | **IA** | `@google/genai` — modèle `gemini-3.6-flash` |
 | **Scraping** | Cheerio HTML parser + scraping structuré |
 
@@ -62,6 +66,17 @@ src/                                 # Interface React + composants
 api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
 ```
+
+### Données dans Redis
+
+| Clé | Contenu | Écrite sous |
+|---|---|---|
+| `brvm:meta` | Composition (symbole, nom, pays, secteur), `compositionVersion`, `lastSync`, contrôle de la veille de composition | verrou global `brvm:syncing` |
+| `brvm:stock:<SYMB>` | Hash à deux champs : `quote` (cours, haut, bas, variation, secteur, source, date) et `dividends` (historique + date) | `quote` : verrou global ; `dividends` : verrou du titre `brvm:lock:stock:<SYMB>` |
+| `brvm:syncing` | Verrou global (cotations, composition, maintenance), TTL 90 s | — |
+| `brvm:description:v2:<SYMB.pays>` | Description sourcée `{ description, sources, generatedAt }`, TTL 30 j | — |
+
+Les deux champs d'un titre sont écrits séparément : une synchro des cotations et une synchro des dividendes du même titre ne peuvent plus s'écraser, et deux synchros de dividendes de titres différents ne s'attendent pas. Série, statut et dernier dividende sont recalculés à la lecture. Au premier accès après le déploiement du Sprint 3, l'ancien document unique `brvm:state` est migré vers ces clés puis supprimé ; les clés `brvm:stock:*` d'un titre sorti de l'indice sont supprimées à la confirmation de la nouvelle composition.
 
 ---
 
