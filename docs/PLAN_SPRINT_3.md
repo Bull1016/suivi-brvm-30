@@ -10,7 +10,7 @@
 |---|---|---|
 | [M-10](AUDIT_COMPLET_2026-11-30.md#m-10--pas-den-têtes-de-sécurité) | Aucun en-tête de sécurité | `helmet` dans Express + bloc `headers` dans `vercel.json`, **maintenus séparément**. **Google Fonts conservé** (autorisé dans la CSP). CSP **appliquée directement** (pas de période Report-Only). |
 | Découpage de `brvm:state` | Un seul document Redis réécrit en entier | `brvm:meta` + une clé par titre `brvm:stock:<SYMB>` ; **verrou par titre** pour les dividendes ; migration automatique au premier accès, puis **suppression** de `brvm:state`. |
-| [M-12](AUDIT_COMPLET_2026-11-30.md#m-12--cadence-de-synchro-des-dividendes) | Lot de 2 titres/jour, cycle de 15 jours | Lot de **5 titres** (cycle de 6 jours) **et** priorité aux titres `pending` ou sans historique de dividendes. |
+| [M-12](AUDIT_COMPLET_2026-11-30.md#m-12--cadence-de-synchro-des-dividendes) | Lot de 2 titres/jour, cycle de 15 jours | Lot de **5 titres** (cycle de 6 jours) **et** priorité aux titres **sans historique de dividendes** (règle précisée le 01/12/2026 pendant le sprint : un titre `pending` qui a déjà son historique n'est plus prioritaire, sinon il reprendrait une place du lot chaque nuit). |
 | [M-06](AUDIT_COMPLET_2026-11-30.md#m-06--descriptions-dentreprise-susceptibles-dêtre-inventées) | Descriptions IA sans source | Gemini **avec Google Search**, sources affichées sous la description. **Pas de source = pas de description** (rien n'est enregistré). **Seed `company_descriptions.json` supprimé** (fichier et lecture). Anciennes descriptions en cache **invalidées au déploiement**. |
 | FEAT-11 | Export CSV | **Vue filtrée et triée**, colonnes du tableau, séparateur `;`, BOM UTF-8. |
 | FEAT-11 | Mode sombre | Suit le **réglage du système** par défaut ; bouton dans l'en-tête pour forcer clair/sombre, choix gardé en `localStorage`. |
@@ -129,7 +129,7 @@ Justification :
 **Étapes**
 1. Lot de **5** titres (`syncDividendsBatch(5)`).
 2. Sélection :
-   1. d'abord les titres `source: "pending"` ou sans historique (`dividends` vide), dans l'ordre de la composition ;
+   1. d'abord les titres sans historique (`dividends` vide), `pending` ou non, dans l'ordre de la composition ;
    2. puis compléter le lot à partir du curseur, sans doublon ;
    3. le curseur n'avance que du nombre de titres pris dans la séquence du curseur.
 3. Budget de temps : arrêter de scraper un nouveau titre dès que **45 s** sont écoulées depuis le début du lot ; les titres non traités le seront au prochain passage.
