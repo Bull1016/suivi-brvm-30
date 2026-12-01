@@ -92,13 +92,13 @@ Justification :
 - Les deux champs étant écrits séparément (`HSET` d'un seul champ), une synchro de cotations et une synchro de dividendes du même titre ne s'écrasent plus.
 - `streak`, `dividendStatus` et `latestDividend` sont **recalculés à la lecture** par `processStockDividends` (sans `touchedAt`, donc sans toucher `lastUpdated`) : ils dépendent de la date du jour, ce calcul à la lecture est plus juste qu'aujourd'hui.
 - La lecture parcourt la **liste de composition de `brvm:meta`** : une clé de titre orpheline (titre sorti) est ignorée, puis supprimée à la confirmation de composition.
-- Lecture en un seul aller-retour : `pipeline` Upstash (`GET brvm:meta` + 30 `HGETALL`).
+- Lecture en **deux** allers-retours : `GET brvm:meta` (qui donne la liste des titres), puis un `pipeline` Upstash de 30 `HGETALL`.
 - Le verrou global `brvm:syncing` et `isSyncing()` restent inchangés (cotations, composition, maintenance, migration).
 - Sans Redis : même structure en mémoire, verrou par titre en mémoire.
 
 **Étapes**
 1. `store.ts` : nouvelles fonctions `getState()` (assemble `BrvmState` à partir de `meta` + titres, **signature inchangée** pour les lecteurs), `saveQuotes(meta, quotes)` (verrou global requis), `saveStockDividends(symbol, dividends)` (verrou par titre requis), `saveMeta(meta)`, `withStockLock(symbol, fn)`.
-2. Migration au premier accès : si `brvm:meta` est absente et `brvm:state` présente → sous verrou global, écrire `brvm:meta` + les 30 `brvm:stock:<SYMB>` depuis l'ancien document, vérifier la relecture, puis **`DEL brvm:state`**. Si `brvm:state` est aussi absente → amorçage depuis le seed (comportement actuel de `loadSeedState`).
+2. Migration au premier accès : si `brvm:meta` est absente et `brvm:state` présente → sous verrou global, écrire les 30 `brvm:stock:<SYMB>` depuis l'ancien document, **puis `brvm:meta` en dernier** (marqueur de fin), vérifier la relecture, puis **`DEL brvm:state`**. Une migration interrompue ne laisse pas de `brvm:meta` : aucun lecteur ne voit d'état partiel (il reçoit l'ancien document calculé, sans écriture) et l'accès suivant recommence la migration. Si `brvm:state` est aussi absente → amorçage depuis le seed (comportement actuel de `loadSeedState`).
 3. Adapter les écrivains :
    - `runQuotationSync` → `saveQuotes` (n'écrit que les champs `quote` et `lastSync`) ;
    - `syncDividendsForSymbol` / `syncDividendsBatch` → `withStockLock` + `saveStockDividends`, **plus de verrou global** ;
@@ -110,6 +110,8 @@ Justification :
 
 **Tests**
 - Migration : ancien `brvm:state` → `meta` + 30 titres identiques à la lecture, `brvm:state` supprimée ; migration non rejouée au second accès.
+- Migration interrompue avant `brvm:meta` → pas d'état partiel, `brvm:state` conservée, migration reprise à l'accès suivant ; lecteur concurrent pendant la migration → ancien document servi sans écriture.
+- Titre retiré pendant une synchro de ses dividendes → l'écriture est ignorée (le titre n'est plus dans la composition) et sa clé n'est pas recréée ; la confirmation supprime la clé sous le verrou du titre.
 - Concurrence : synchro de cotations et synchro de dividendes du même titre en parallèle → prix **et** dividendes conservés.
 - Deux synchros de dividendes de titres différents en parallèle → les deux conservées, sans attente l'une de l'autre.
 - Confirmation de composition : sortants supprimés, entrants `pending` sans prix ni dividende, dividendes des conservés intacts.
@@ -132,7 +134,7 @@ Justification :
    1. d'abord les titres sans historique (`dividends` vide), `pending` ou non, dans l'ordre de la composition ;
    2. puis compléter le lot à partir du curseur, sans doublon ;
    3. le curseur n'avance que du nombre de titres pris dans la séquence du curseur.
-3. Budget de temps : arrêter de scraper un nouveau titre dès que **45 s** sont écoulées depuis le début du lot ; les titres non traités le seront au prochain passage.
+3. Budget de temps : arrêter de scraper un nouveau titre dès que **40 s** sont écoulées depuis le début du lot (le dernier scraping peut durer jusqu'à son délai de 15 s, il reste donc le temps d'enregistrer et de répondre sous 60 s) ; les titres non traités le seront au prochain passage. *(45 s dans la première version du plan, abaissé pendant le sprint.)*
 4. Chaque titre est enregistré dès qu'il est scrapé (verrou par titre de la tâche 2), pas à la fin du lot.
 5. Mettre à jour le README (cadence : cycle complet en 6 jours au plus).
 

@@ -466,10 +466,11 @@ async function readAssembledState(): Promise<BrvmState | null> {
 /**
  * Writes a complete state, dividends included. Only used to create the model (seed or
  * migration), when no dividend writer can hold a record yet. Caller holds the state lock.
+ * brvm:meta is written last: it is the commit marker. An interrupted write leaves no
+ * metadata, so readers never see a partial state and the next access starts over.
  */
 async function writeFullState(state: BrvmState): Promise<void> {
   const normalized = normalizeStateCountries(state);
-  await writeMeta(metaFromState(normalized));
   await writeRecordFields(
     normalized.stocks.map((stock) => ({
       symbol: stock.symbol,
@@ -479,6 +480,7 @@ async function writeFullState(state: BrvmState): Promise<void> {
       },
     }))
   );
+  await writeMeta(metaFromState(normalized));
 }
 
 /**
@@ -538,7 +540,7 @@ export async function getState(): Promise<BrvmState> {
 }
 
 /**
- * Persists the metadata and the market data ("quote") of every stock, and deletes the
+ * Persists the market data ("quote") of every stock, then the metadata, then deletes the
  * records of stocks that left the composition. Dividend histories are never written here
  * (see saveStockDividends). Must run inside withStateLock (no lost writes).
  */
@@ -554,20 +556,34 @@ export async function saveState(state: BrvmState): Promise<void> {
   const kept = new Set(normalized.stocks.map((s) => s.symbol));
   const removed = (previous?.composition ?? []).map((e) => e.symbol).filter((symbol) => !kept.has(symbol));
 
-  await writeMeta(metaFromState(normalized));
   await writeRecordFields(normalized.stocks.map((stock) => ({ symbol: stock.symbol, record: { quote: quoteFromStock(stock) } })));
-  await deleteRecords(removed);
+  await writeMeta(metaFromState(normalized));
+  for (const symbol of removed) {
+    // Delete under the stock lock: a dividend write in flight finishes first, and any later
+    // one sees the new composition and skips (saveStockDividends), so no key is recreated.
+    try {
+      await withStockLock(symbol, () => deleteRecords([symbol]));
+    } catch (error) {
+      if (!(error instanceof StateLockBusyError)) throw error;
+      // The composition is already saved: an orphan record is ignored on read.
+      console.warn(`Record of ${symbol} left in place: its stock lock stayed busy.`);
+    }
+  }
 }
 
 /**
  * Persists the dividend history of one stock, without touching its market data.
- * Must run inside withStockLock for that symbol.
+ * Must run inside withStockLock for that symbol. Returns false, without writing, when the
+ * stock is no longer in the composition (it left while its history was being scraped).
  */
-export async function saveStockDividends(symbol: string, dividends: DividendHistory[], updatedAt: string): Promise<void> {
+export async function saveStockDividends(symbol: string, dividends: DividendHistory[], updatedAt: string): Promise<boolean> {
   if (!stockLockContext.getStore()?.has(symbol)) {
     throw new Error(`saveStockDividends must be called inside withStockLock("${symbol}").`);
   }
+  const meta = await readMeta();
+  if (!meta?.composition.some((entry) => entry.symbol === symbol)) return false;
   await writeRecordFields([{ symbol, record: { dividends: { dividends, updatedAt } } }]);
+  return true;
 }
 
 /** Composition control metadata that can be updated without touching the served stocks. */

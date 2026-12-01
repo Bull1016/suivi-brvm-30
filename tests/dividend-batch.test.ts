@@ -107,14 +107,14 @@ describe("Dividend batch run (audit M-12)", () => {
   it("stops scraping once the time budget is spent, keeping what was already saved", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { service, store } = await load();
-    // Each scrape takes 20 s: stocks start at 0, 20 and 40 s (under the 45 s budget);
-    // the fourth would start at 60 s and is skipped.
+    // Each scrape takes 20 s: stocks start at 0 and 20 s (under the 40 s budget);
+    // the third would start at 40 s and is left for the next run.
     scrapeStockDividends.mockImplementation(async () => {
       vi.setSystemTime(Date.now() + 20_000);
       return HISTORY;
     });
     const result = await service.syncDividendsBatch();
-    expect(result.updated).toHaveLength(3);
+    expect(result.updated).toHaveLength(2);
     const state = await store.getState();
     for (const symbol of result.updated) {
       expect(state.stocks.find((s) => s.symbol === symbol)?.dividends).toEqual(HISTORY);
@@ -131,7 +131,7 @@ describe("Dividend batch run (audit M-12)", () => {
       return HISTORY;
     });
     const result = await service.syncDividendsBatch();
-    const processed = plan.slice(0, 3);
+    const processed = plan.slice(0, 2);
     const lastCursor = [...processed].reverse().find((item) => item.cursorAfter !== undefined)?.cursorAfter ?? 0;
     expect(result.cursor).toBe(lastCursor);
   });

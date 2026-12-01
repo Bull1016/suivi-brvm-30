@@ -392,6 +392,68 @@ describe("Per-stock records on Redis (Sprint 3)", () => {
     expect(fakeRedis.data.get("brvm:meta")).toBe(meta);
   });
 
+  it("restarts an interrupted migration: no partial state, legacy document kept until done", async () => {
+    const { store } = await load();
+    const legacy = store.buildSeedState(null);
+    legacy.stocks[0] = { ...legacy.stocks[0], currentPrice: 2500, source: "scraped", dividends: DIVIDENDS };
+    fakeRedis.data.set("brvm:state", structuredClone(legacy));
+
+    // The function is cut after the stock records, before brvm:meta (the commit marker).
+    const originalSet = fakeRedis.Redis.prototype.set;
+    const set = vi.spyOn(fakeRedis.Redis.prototype, "set").mockImplementation(async function (
+      this: InstanceType<typeof fakeRedis.Redis>,
+      key: string,
+      value: unknown,
+      opts?: { nx?: boolean; ex?: number }
+    ) {
+      if (key === "brvm:meta") throw new Error(`interrupted before ${key}`);
+      return originalSet.call(this, key, value, opts);
+    });
+    await expect(store.getState()).rejects.toThrow("interrupted before brvm:meta");
+    set.mockRestore();
+    expect(fakeRedis.data.has("brvm:meta")).toBe(false);
+    expect(fakeRedis.data.has("brvm:state")).toBe(true);
+
+    const state = await store.getState();
+    expect(state.stocks[0]).toMatchObject({ currentPrice: 2500, dividends: DIVIDENDS });
+    expect(fakeRedis.data.has("brvm:state")).toBe(false);
+  });
+
+  it("serves the legacy data to a reader while another instance migrates", async () => {
+    const { store } = await load();
+    const legacy = store.buildSeedState(null);
+    legacy.stocks[0] = { ...legacy.stocks[0], currentPrice: 2500, source: "scraped" };
+    fakeRedis.data.set("brvm:state", structuredClone(legacy));
+    fakeRedis.data.set("brvm:syncing", "maintenance:other-instance");
+
+    const state = await store.getState();
+
+    expect(state.stocks[0].currentPrice).toBe(2500);
+    expect(fakeRedis.data.has("brvm:meta")).toBe(false);
+  });
+
+  it("never recreates the record of a stock removed while its dividends were being saved", async () => {
+    const { store } = await load();
+    const { confirmCompositionUpdate } = await import("../lib/brvm/composition-watch");
+    await store.getState();
+    const { removed, candidate } = await candidateReplacingFirstStock();
+    await store.updateCompositionControl({ pendingComposition: candidate });
+
+    // A dividend sync of the leaving stock holds its lock while the composition is confirmed.
+    const hold = deferred();
+    const write = store.withStockLock(removed, async () => {
+      await hold.promise;
+      return store.saveStockDividends(removed, DIVIDENDS, "2026-12-01T00:00:00.000Z");
+    });
+    const confirmation = confirmCompositionUpdate(candidate.id);
+    await new Promise((r) => setTimeout(r, 50));
+    hold.resolve();
+
+    expect(await write).toBe(false);
+    expect((await confirmation).status).toBe(200);
+    expect(fakeRedis.data.has(store.stockKey(removed))).toBe(false);
+  });
+
   it("seeds the per-stock model when nothing is stored", async () => {
     const { store } = await load();
     const state = await store.getState();

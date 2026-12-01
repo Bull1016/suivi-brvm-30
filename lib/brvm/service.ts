@@ -196,7 +196,16 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   try {
     // Only this stock's dividend field is written: market data and other stocks are untouched.
     // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
-    await withStockLock(stock.symbol, () => saveStockDividends(stock.symbol, dividends, new Date().toISOString()));
+    const saved = await withStockLock(stock.symbol, () =>
+      saveStockDividends(stock.symbol, dividends, new Date().toISOString())
+    );
+    if (!saved) {
+      // The stock left the composition while its history was being scraped.
+      return {
+        status: 404 as const,
+        body: { success: false, message: "Action non trouvée." },
+      };
+    }
   } catch (error) {
     if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
     throw error;
@@ -221,8 +230,12 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
 
 /** Stocks refreshed per run of the dividend cron: a full cycle of 30 stocks takes 6 days (audit M-12). */
 export const DIVIDEND_BATCH_SIZE = 5;
-/** No new stock is scraped once this time has elapsed, to stay under the 60 s function limit. */
-export const DIVIDEND_BATCH_BUDGET_MS = 45_000;
+/**
+ * No new stock is scraped once this time has elapsed. A scrape can last up to its 15 s
+ * fetch timeout, so the last one ends by ~55 s, with time left to save and answer within
+ * the 60 s function limit.
+ */
+export const DIVIDEND_BATCH_BUDGET_MS = 40_000;
 
 /** One stock of a dividend batch; `cursorAfter` is set for stocks taken from the cursor sequence. */
 export type DividendBatchItem = { stock: StockData; cursorAfter?: number };
@@ -277,10 +290,10 @@ export async function syncDividendsBatch(
     if (cursorAfter !== undefined) nextCursor = cursorAfter;
     try {
       const dividends = await scrapeStockDividends(stock.symbol, stock.country);
-      await withStockLock(stock.symbol, () =>
+      const saved = await withStockLock(stock.symbol, () =>
         saveStockDividends(stock.symbol, dividends, new Date().toISOString())
       );
-      updated.push(stock.symbol);
+      if (saved) updated.push(stock.symbol);
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
     }
