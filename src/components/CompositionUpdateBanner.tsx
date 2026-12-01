@@ -38,7 +38,7 @@ export const CompositionUpdateBanner: React.FC<CompositionUpdateBannerProps> = (
     <section
       role="status"
       aria-live="polite"
-      className="mb-6 bg-amber-50 border-2 border-[#141414] shadow-[3px_3px_0px_#141414] p-3 sm:p-4 font-mono text-xs space-y-2"
+      className="mb-6 bg-amber-50 border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] p-3 sm:p-4 font-mono text-xs space-y-2"
     >
       <div className="flex items-start gap-2">
         <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
@@ -46,7 +46,7 @@ export const CompositionUpdateBanner: React.FC<CompositionUpdateBannerProps> = (
           <p className="font-bold uppercase tracking-wider">
             Nouvelle composition détectée — avis n°{compositionUpdate.avis}
           </p>
-          <p className="text-[#141414]/80">
+          <p className="text-ink/80">
             Datée du {compositionUpdate.date}. La composition active reste affichée jusqu'à
             sa confirmation par un opérateur.
           </p>
@@ -54,17 +54,17 @@ export const CompositionUpdateBanner: React.FC<CompositionUpdateBannerProps> = (
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <div className="border border-[#141414]/30 bg-white p-2">
+        <div className="border border-ink/30 bg-white p-2">
           <p className="font-bold uppercase text-emerald-800">
             Entrants ({entrants.length})
           </p>
-          <p className="text-[#141414]/80 break-words">
+          <p className="text-ink/80 break-words">
             {entrants.length > 0 ? entrants.map((s) => s.symbol).join(", ") : "Aucun"}
           </p>
         </div>
-        <div className="border border-[#141414]/30 bg-white p-2">
+        <div className="border border-ink/30 bg-white p-2">
           <p className="font-bold uppercase text-rose-800">Sortants ({leavers.length})</p>
-          <p className="text-[#141414]/80 break-words">
+          <p className="text-ink/80 break-words">
             {leavers.length > 0 ? leavers.map((s) => s.symbol).join(", ") : "Aucun"}
           </p>
         </div>

@@ -19,7 +19,7 @@ const FLAG_COMPONENTS: Record<string, React.ComponentType<{ className?: string }
 
 export const CountryFlag: React.FC<{ code: unknown; className?: string }> = ({
   code,
-  className = "w-5 h-3.5 inline-block rounded-none border border-[#141414]/30 shadow-xs flex-shrink-0"
+  className = "w-5 h-3.5 inline-block rounded-none border border-ink/30 shadow-xs flex-shrink-0"
 }) => {
   const normalizedCode = typeof code === "string" ? code.toLowerCase() : "";
   const Flag = FLAG_COMPONENTS[normalizedCode];

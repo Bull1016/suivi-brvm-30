@@ -84,7 +84,7 @@ export default function App() {
   // ─── Render ──────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-[#E4E3E0] text-[#141414] font-sans antialiased pb-12 touch-manipulation">
+    <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12 touch-manipulation">
       {/* Toast notification */}
       <StatusBanner statusMsg={statusMsg} />
 
@@ -170,7 +170,7 @@ export default function App() {
               onRefreshBulletins={fetchBulletins}
             />
             <Suspense fallback={
-              <div className="lg:col-span-8 bg-white border-2 border-[#141414] p-8 font-mono text-xs text-[#141414]">
+              <div className="lg:col-span-8 bg-white border-2 border-ink p-8 font-mono text-xs text-ink">
                 Chargement du module d'analyse…
               </div>
             }>

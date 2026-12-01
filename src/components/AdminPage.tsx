@@ -66,7 +66,7 @@ export const AdminPage: React.FC = () => {
   const diff = candidate ? diffComposition(candidate, stocks) : null;
 
   return (
-    <div className="min-h-screen bg-[#E4E3E0] text-[#141414] font-sans antialiased pb-12">
+    <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12">
       <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 space-y-6 font-mono text-xs">
         <a href="/" className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -75,7 +75,7 @@ export const AdminPage: React.FC = () => {
 
         <header className="space-y-1">
           <h1 className="text-xl font-bold uppercase tracking-wider font-sans">Administration — composition BRVM 30</h1>
-          <p className="text-[#141414]/80">
+          <p className="text-ink/80">
             Composition active : {compositionVersion ? `avis n°${compositionVersion}` : "inconnue"}
           </p>
         </header>
@@ -88,23 +88,23 @@ export const AdminPage: React.FC = () => {
         )}
 
         {!isLoading && !loadError && !candidate && (
-          <p className="border-2 border-[#141414] bg-white p-3">Aucune composition n'est en attente de confirmation.</p>
+          <p className="border-2 border-ink bg-white p-3">Aucune composition n'est en attente de confirmation.</p>
         )}
 
         {candidate && diff && (
           <section
             aria-labelledby="candidate-title"
-            className="bg-amber-50 border-2 border-[#141414] shadow-[3px_3px_0px_#141414] p-3 sm:p-4 space-y-3"
+            className="bg-amber-50 border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] p-3 sm:p-4 space-y-3"
           >
             <h2 id="candidate-title" className="font-bold uppercase tracking-wider">
               Candidate — avis n°{candidate.avis} du {candidate.date}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div className="border border-[#141414]/30 bg-white p-2">
+              <div className="border border-ink/30 bg-white p-2">
                 <p className="font-bold uppercase text-emerald-800">Entrants ({diff.entrants.length})</p>
                 <p className="break-words">{diff.entrants.map((s) => s.symbol).join(", ") || "Aucun"}</p>
               </div>
-              <div className="border border-[#141414]/30 bg-white p-2">
+              <div className="border border-ink/30 bg-white p-2">
                 <p className="font-bold uppercase text-rose-800">Sortants ({diff.leavers.length})</p>
                 <p className="break-words">{diff.leavers.map((s) => s.symbol).join(", ") || "Aucun"}</p>
               </div>
@@ -131,7 +131,7 @@ export const AdminPage: React.FC = () => {
               </label>
               <div className="relative flex-1 min-w-[200px]">
                 <KeyRound
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#141414]/60"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink/60"
                   aria-hidden="true"
                 />
                 <input
@@ -141,13 +141,13 @@ export const AdminPage: React.FC = () => {
                   placeholder="Jeton opérateur"
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
-                  className="w-full h-11 bg-white border-2 border-[#141414] pl-9 pr-2 outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full h-11 bg-white border-2 border-ink pl-9 pr-2 outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isSubmitting || token.trim() === ""}
-                className="h-11 px-3.5 bg-[#141414] text-[#E4E3E0] border-2 border-[#141414] font-bold uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50"
+                className="h-11 px-3.5 bg-ink text-paper border-2 border-ink font-bold uppercase tracking-wider flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Check className="w-4 h-4" aria-hidden="true" />
                 {isSubmitting ? "Confirmation…" : "Confirmer"}
