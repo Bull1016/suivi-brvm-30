@@ -544,19 +544,23 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
 
 ## 11. Feuille de route recommandée
 
+> **Suivi au 01/12/2026** (vérifié sur `main` au commit `ed8f8e1`) : `npm run lint` (tsc + ESLint) ✅, `npm test` ✅ 182/182 (21 fichiers), `npm run build` ✅. Un seul point reste ouvert : la protection de `main` (B-05).
+
 ### Sprint 0 — Stabiliser (½ journée)
-- [ ] A-01 import manquant
-- [ ] B-05 CI GitHub Actions + protection de `main`
-- [ ] A-06 `npm audit fix`
-- [ ] A-03 vérifier l'avis n°289 et mettre à jour la composition si nécessaire
-- [ ] B-01 archiver `agents/`, corriger le README
+> Réalisé selon [SPRINT_0_PLAN.md](SPRINT_0_PLAN.md).
+- [x] A-01 import manquant (PR #22)
+- [ ] B-05 CI GitHub Actions + protection de `main` — CI en place (`.github/workflows/ci.yml`, PR #23) ; **reste à faire : protéger `main`** avec la CI obligatoire (l'API GitHub répond « Branch not protected »)
+- [x] A-06 `npm audit fix` (PR #24, Vite 6.4.6) — restent 8 vulnérabilités (4 hautes : `path-to-regexp`, `@fastify/busboy`) dans `@vercel/node`, corrigibles seulement par une montée majeure ; l'audit reste non bloquant en CI
+- [x] A-03 vérifier l'avis n°289 et mettre à jour la composition si nécessaire (PR #25 : composition 289-2026 appliquée, version lue depuis l'API dans `BentoMetrics`)
+- [x] B-01 archiver `agents/`, corriger le README (PR #26 : `agents/` et `brvm30.pdf` supprimés, bloc `.env` aligné sur `.env.example`)
 
 ### Sprint 1 — Intégrité des données (2–3 jours)
-- [ ] A-04 supprimer les données inventées + test
-- [ ] A-02 verrou atomique + sérialisation des écritures
-- [ ] M-01 `lastUpdated` fiable
-- [ ] A-05 jeton opérateur dédié + rate limit + comparaison à temps constant
-- [ ] Fixtures HTML pour les scrapers
+> Réalisé selon [SPRINT_1_PLAN.md](SPRINT_1_PLAN.md) (PR #27).
+- [x] A-04 supprimer les données inventées + test (seed dérivé de `brvm30-composition.json`, titres `pending` sans prix ni dividende)
+- [x] A-02 verrou atomique + sérialisation des écritures (`SET NX EX` avec jeton, verrou mémoire sans Redis)
+- [x] M-01 `lastUpdated` fiable
+- [x] A-05 jeton opérateur dédié + rate limit + comparaison à temps constant (`ADMIN_TOKEN`, `timingSafeEqual`, 5 essais / 15 min, page `/admin`)
+- [x] Fixtures HTML pour les scrapers (`tests/fixtures/`)
 
 ### Sprint 2 — Maintenabilité (3–4 jours)
 > Réalisé selon [PLAN_SPRINT_2.md](PLAN_SPRINT_2.md).
@@ -568,11 +572,16 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
 - [x] M-04 / M-05 rate limit par profil, TTL des caches IA, `npm run cache:purge`
 
 ### Sprint 3 — Qualité produit
-- [ ] M-06 descriptions sourcées
-- [ ] M-10 en-têtes de sécurité
-- [ ] M-12 cadence des dividendes
-- [ ] Découper `brvm:state` en clés par titre
-- [ ] Fonctionnalités du catalogue `agents/Claude/FEATURES.md` (export CSV, mode sombre, comparateur…)
+> Réalisé selon [PLAN_SPRINT_3.md](PLAN_SPRINT_3.md) (PR #30).
+- [x] M-06 descriptions sourcées (Google Search + mention « Généré par IA »)
+- [x] M-10 en-têtes de sécurité (`helmet` + `vercel.json`)
+- [x] M-12 cadence des dividendes (lot de 5, priorité aux titres sans historique)
+- [x] Découper `brvm:state` en clés par titre (`brvm:meta` + `brvm:stock:<SYMB>`)
+- [x] Fonctionnalités du catalogue `agents/Claude/FEATURES.md` (export CSV, mode sombre, comparateur…) — ces trois-là livrées ; le reste du catalogue (FEAT-01 à FEAT-10, FEAT-12) a été mis hors périmètre
+
+### Encore ouvert hors feuille de route
+- B-02 : `metadata.json` et `scripts/*.js` sont toujours présents.
+- A-06 (suite) : montée majeure de `@vercel/node`, puis Vite 7/8 et Express 5.
 
 ---
 
