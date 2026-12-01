@@ -1,4 +1,3 @@
-import { processStockDividends } from "./process.js";
 import {
   fetchBRVMSectors,
   mergeScrapedQuotes,
@@ -14,9 +13,11 @@ import {
   saveDescription,
   saveSectorMap,
   saveState,
+  saveStockDividends,
   setDivCursor,
   StateLockBusyError,
   withStateLock,
+  withStockLock,
 } from "./store.js";
 import { generateCompanyDescription, analyzeBulletinWithGemini } from "./gemini.js";
 import {
@@ -52,14 +53,6 @@ export async function listStocks() {
 export async function confirmComposition(id: string) {
   const result = await confirmCompositionUpdate(id);
   return result;
-}
-
-/**
- * Source of a stock after a dividend sync: a stock stays "pending" until a quotation
- * has been scraped for it, since dividends alone do not give it a price.
- */
-function sourceAfterDividendSync(stock: StockData): StockData["source"] {
-  return stock.source === "pending" ? "pending" : "scraped";
 }
 
 /** Response returned when the state lock stays held by another writer. */
@@ -201,81 +194,116 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   }
 
   try {
-    return await withStateLock("dividends", async () => {
-      const state = await getState();
-      const stockIndex = state.stocks.findIndex((s) => s.symbol.toUpperCase() === target);
-      if (stockIndex === -1) {
-        return {
-          status: 404 as const,
-          body: { success: false, message: "Action non trouvée." },
-        };
-      }
-      const sectorMap = await getSectorMap();
-      const updatedStock = processStockDividends(
-        { ...state.stocks[stockIndex], dividends, source: sourceAfterDividendSync(state.stocks[stockIndex]) },
-        sectorMap,
-        new Date().toISOString()
-      );
-      const stocks = [...state.stocks];
-      stocks[stockIndex] = updatedStock;
-      await saveState({ ...state, stocks });
+    // Only this stock's dividend field is written: market data and other stocks are untouched.
+    // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
+    const saved = await withStockLock(stock.symbol, () =>
+      saveStockDividends(stock.symbol, dividends, new Date().toISOString())
+    );
+    if (!saved) {
+      // The stock left the composition while its history was being scraped.
       return {
-        status: 200 as const,
-        body: {
-          success: true,
-          message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
-          stock: updatedStock,
-        },
+        status: 404 as const,
+        body: { success: false, message: "Action non trouvée." },
       };
-    });
+    }
   } catch (error) {
     if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
     throw error;
   }
+
+  const updatedStock = (await getState()).stocks.find((s) => s.symbol === stock.symbol);
+  if (!updatedStock) {
+    return {
+      status: 404 as const,
+      body: { success: false, message: "Action non trouvée." },
+    };
+  }
+  return {
+    status: 200 as const,
+    body: {
+      success: true,
+      message: `Historique des dividendes de ${stock.symbol} mis à jour avec succès !`,
+      stock: updatedStock,
+    },
+  };
 }
 
-/** Refreshes a cursor-based batch of stock dividend histories. */
-export async function syncDividendsBatch(batchSize = 2) {
-  const initial = await getState();
-  if (initial.stocks.length === 0) {
+/** Stocks refreshed per run of the dividend cron: a full cycle of 30 stocks takes 6 days (audit M-12). */
+export const DIVIDEND_BATCH_SIZE = 5;
+/**
+ * No new stock is scraped once this time has elapsed. A scrape can last up to its 15 s
+ * fetch timeout, so the last one ends by ~55 s, with time left to save and answer within
+ * the 60 s function limit.
+ */
+export const DIVIDEND_BATCH_BUDGET_MS = 40_000;
+
+/** One stock of a dividend batch; `cursorAfter` is set for stocks taken from the cursor sequence. */
+export type DividendBatchItem = { stock: StockData; cursorAfter?: number };
+
+/**
+ * Picks the stocks of a dividend batch: first the stocks without any dividend history yet
+ * (in composition order), then the cursor sequence, without duplicates (audit M-12).
+ */
+export function selectDividendBatch(stocks: StockData[], cursor: number, batchSize: number): DividendBatchItem[] {
+  const count = stocks.length;
+  if (count === 0) return [];
+  const start = ((cursor % count) + count) % count;
+  const items: DividendBatchItem[] = stocks
+    .filter((stock) => stock.dividends.length === 0)
+    .slice(0, batchSize)
+    .map((stock) => ({ stock }));
+  const chosen = new Set(items.map((item) => item.stock.symbol));
+
+  for (let step = 0; step < count && items.length < batchSize; step++) {
+    const stock = stocks[(start + step) % count];
+    if (chosen.has(stock.symbol)) continue;
+    chosen.add(stock.symbol);
+    items.push({ stock, cursorAfter: (start + step + 1) % count });
+  }
+  return items;
+}
+
+/**
+ * Refreshes a batch of stock dividend histories: stocks without history first, then the
+ * cursor sequence. Each stock is saved as soon as it is scraped, under its own lock; the
+ * batch stops scraping once `budgetMs` has elapsed. The cursor only moves past the stocks
+ * of its sequence that were actually processed.
+ */
+export async function syncDividendsBatch(
+  batchSize = DIVIDEND_BATCH_SIZE,
+  { budgetMs = DIVIDEND_BATCH_BUDGET_MS }: { budgetMs?: number } = {}
+) {
+  const startedAt = Date.now();
+  const { stocks } = await getState();
+  if (stocks.length === 0) {
     return { success: true, updated: [] as string[], cursor: 0 };
   }
-  const start = (await getDivCursor()) % initial.stocks.length;
-  const nextCursor = (start + batchSize) % initial.stocks.length;
+  const cursor = (await getDivCursor()) % stocks.length;
+  let nextCursor = cursor;
+  const updated: string[] = [];
 
-  // Scrape outside the lock, then apply the results on a fresh read.
-  const scraped = new Map<string, Awaited<ReturnType<typeof scrapeStockDividends>>>();
-  for (let i = 0; i < batchSize; i++) {
-    const stock = initial.stocks[(start + i) % initial.stocks.length];
+  for (const { stock, cursorAfter } of selectDividendBatch(stocks, cursor, batchSize)) {
+    if (Date.now() - startedAt >= budgetMs) {
+      console.warn(`Dividend batch stopped after ${updated.length} stock(s): time budget reached.`);
+      break;
+    }
+    if (cursorAfter !== undefined) nextCursor = cursorAfter;
     try {
-      scraped.set(stock.symbol, await scrapeStockDividends(stock.symbol, stock.country));
+      const dividends = await scrapeStockDividends(stock.symbol, stock.country);
+      const saved = await withStockLock(stock.symbol, () =>
+        saveStockDividends(stock.symbol, dividends, new Date().toISOString())
+      );
+      if (saved) updated.push(stock.symbol);
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
     }
   }
 
-  return withStateLock("dividends", async () => {
-    const state = await getState();
-    const sectorMap = await getSectorMap();
-    const updatedAt = new Date().toISOString();
-    const updated: string[] = [];
-    const stocks = state.stocks.map((stock) => {
-      const dividends = scraped.get(stock.symbol);
-      if (!dividends) return stock;
-      updated.push(stock.symbol);
-      return processStockDividends(
-        { ...stock, dividends, source: sourceAfterDividendSync(stock) },
-        sectorMap,
-        updatedAt
-      );
-    });
-    await saveState({ ...state, stocks });
-    await setDivCursor(nextCursor);
-    return { success: true, updated, cursor: nextCursor };
-  });
+  await setDivCursor(nextCursor);
+  return { success: true, updated, cursor: nextCursor };
 }
 
-/** Returns a cached, AI-generated, or fallback company description. Checks rate limit ONLY on cache miss. */
+/** Returns a cached or freshly generated sourced company description, or none (audit M-06). Checks rate limit ONLY on cache miss. */
 export async function companyDescription(symbol: string, country: string, callerIp?: string) {
   const targetSymbol = symbol.toUpperCase();
   const targetCountry = country.toLowerCase();
@@ -302,7 +330,8 @@ export async function companyDescription(symbol: string, country: string, caller
       status: 200 as const,
       body: {
         success: true,
-        description: cached,
+        description: cached.description,
+        sources: cached.sources,
         source: "cache",
       },
     };
@@ -319,29 +348,32 @@ export async function companyDescription(symbol: string, country: string, caller
     }
   }
 
-  let finalDescription = "";
-  let source = "fallback";
   try {
     const generated = await generateCompanyDescription(stock.name, targetSymbol, targetCountry);
     if (generated) {
-      finalDescription = generated;
-      source = "ai-generation";
+      await saveDescription(cacheKey, { ...generated, generatedAt: new Date().toISOString() });
+      return {
+        status: 200 as const,
+        body: {
+          success: true,
+          description: generated.description,
+          sources: generated.sources,
+          source: "ai-generation",
+        },
+      };
     }
   } catch (error) {
     console.error(`Gemini description generation failed for ${targetSymbol}:`, error);
   }
 
-  if (!finalDescription) {
-    finalDescription = `Aucune description détaillée n'est actuellement disponible en ligne pour l'entreprise ${stock.name} (${targetSymbol}). Il s'agit d'une entreprise majeure cotée à la BRVM représentant le secteur ${stock.sector}.`;
-  } else {
-    await saveDescription(cacheKey, finalDescription);
-  }
+  // No sourced description (no model, no text or no web source): nothing is shown nor cached.
   return {
     status: 200 as const,
     body: {
       success: true,
-      description: finalDescription,
-      source,
+      description: null,
+      sources: [],
+      source: "none",
     },
   };
 }

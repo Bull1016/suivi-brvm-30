@@ -7,6 +7,7 @@
  *   npm run cache:purge -- --bulletins             # every bulletin analysis
  *   npm run cache:purge -- --bulletin-list         # the cached list of bulletins
  *   npm run cache:purge -- --legacy                # the pre-Sprint 2 hash brvm:descriptions
+ *   npm run cache:purge -- --legacy-descriptions   # unsourced descriptions cached before Sprint 3
  *
  * Options can be combined. Requires UPSTASH_REDIS_REST_URL/TOKEN (or KV_REST_API_URL/TOKEN).
  */
@@ -21,6 +22,7 @@ export type PurgeOptions = {
   allBulletins: boolean;
   bulletinList: boolean;
   legacy: boolean;
+  legacyDescriptions: boolean;
 };
 
 /** Redis commands used by the purge (a subset of the Upstash client). */
@@ -38,7 +40,8 @@ export const USAGE = `Usage: npm run cache:purge -- [options]
   --bulletin <AAAAMMJJ>      supprime une analyse de BOC (ex. 20261127), option répétable
   --bulletins                supprime toutes les analyses de BOC
   --bulletin-list            supprime la liste des BOC en cache
-  --legacy                   supprime l'ancien hash brvm:descriptions (avant le Sprint 2)`;
+  --legacy                   supprime l'ancien hash brvm:descriptions (avant le Sprint 2)
+  --legacy-descriptions      supprime les descriptions non sourcées mises en cache avant le Sprint 3`;
 
 /** Parses the command line; throws with a readable message on an invalid option. */
 export function parsePurgeArgs(argv: string[]): PurgeOptions {
@@ -49,6 +52,7 @@ export function parsePurgeArgs(argv: string[]): PurgeOptions {
     allBulletins: false,
     bulletinList: false,
     legacy: false,
+    legacyDescriptions: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -77,6 +81,9 @@ export function parsePurgeArgs(argv: string[]): PurgeOptions {
       case "--legacy":
         options.legacy = true;
         break;
+      case "--legacy-descriptions":
+        options.legacyDescriptions = true;
+        break;
       default:
         throw new Error(`Option inconnue : "${arg}".`);
     }
@@ -87,7 +94,8 @@ export function parsePurgeArgs(argv: string[]): PurgeOptions {
     !options.bulletins.length &&
     !options.allBulletins &&
     !options.bulletinList &&
-    !options.legacy;
+    !options.legacy &&
+    !options.legacyDescriptions;
   if (nothing) throw new Error("Aucune option : rien à supprimer.");
   return options;
 }
@@ -117,6 +125,12 @@ export async function purgeCache(redis: PurgeRedis, options: PurgeOptions): Prom
   }
   if (options.bulletinList) candidates.add(CACHE_KEYS.bulletinList);
   if (options.legacy) candidates.add(CACHE_KEYS.legacyDescriptions);
+  if (options.legacyDescriptions) {
+    // The legacy pattern also matches the current v2 keys: those are kept.
+    for (const key of await scanKeys(redis, CACHE_KEYS.legacyDescriptionPattern)) {
+      if (!key.startsWith(CACHE_KEYS.legacyDescriptionPrefixV2)) candidates.add(key);
+    }
+  }
 
   const deleted: string[] = [];
   for (const key of candidates) {

@@ -280,6 +280,28 @@ describe("useCompanyDescription (audit M-08)", () => {
     expect(result.current.isFetching).toBe(false);
   });
 
+  it("returns the sources, and no description when the API has none (audit M-06)", async () => {
+    const sources = [{ title: "Sonatel", uri: "https://www.sonatel.sn" }];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("SNTS")
+          ? json({ success: true, description: "Sonatel", sources, source: "ai-generation" })
+          : json({ success: true, description: null, sources: [], source: "none" })
+      )
+    );
+    const { result, rerender } = renderHook(({ symbol }) => useCompanyDescription(symbol, "sn"), {
+      initialProps: { symbol: "SNTS" },
+    });
+    await waitFor(() => expect(result.current.description).toBe("Sonatel"));
+    expect(result.current.sources).toEqual(sources);
+
+    rerender({ symbol: "BOAS" });
+    await waitFor(() => expect(result.current.source).toBe("none"));
+    expect(result.current.description).toBeNull();
+    expect(result.current.sources).toEqual([]);
+  });
+
   it("reuses the session cache and clears when no stock is selected", async () => {
     const fetchMock = vi.fn(async (url: string) =>
       json({ success: true, description: `Description ${url.split("/").at(-2)}`, source: "ai-generation" })

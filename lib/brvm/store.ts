@@ -11,18 +11,38 @@ import {
   SYMBOL_ALIASES,
 } from "./constants.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
-import type { BrvmState, BulletinAnalysis, BulletinItem, PendingComposition, StockData } from "./types.js";
+import type {
+  BrvmState,
+  BulletinAnalysis,
+  BulletinItem,
+  CompanyDescription,
+  CompositionEntry,
+  DividendHistory,
+  PendingComposition,
+  StockData,
+} from "./types.js";
 
-const KEY_STATE = "brvm:state";
+/** Single state document used before Sprint 3; migrated then deleted on first access. */
+const KEY_LEGACY_STATE = "brvm:state";
+/** Composition list, version, lastSync and composition control (Sprint 3). */
+const KEY_META = "brvm:meta";
+/** Prefix of the per-stock hashes (fields "quote" and "dividends"). */
+const KEY_STOCK_PREFIX = "brvm:stock:";
+/** Prefix of the per-stock dividend locks. */
+const KEY_STOCK_LOCK_PREFIX = "brvm:lock:stock:";
 const KEY_SYNCING = "brvm:syncing";
 const KEY_SECTORS = "brvm:sectors";
 const KEY_DIV_CURSOR = "brvm:div-cursor";
 
 /** Redis keys of the AI and bulletin caches, shared with scripts/purge-cache.ts (audit M-05). */
 export const CACHE_KEYS = {
-  /** One key per company description, "SYMB.pays". */
-  description: (key: string) => `brvm:description:${key}`,
-  descriptionPattern: "brvm:description:*",
+  /** One key per sourced company description, "SYMB.pays" (format v2, Sprint 3, audit M-06). */
+  description: (key: string) => `brvm:description:v2:${key}`,
+  descriptionPattern: "brvm:description:v2:*",
+  /** Unsourced descriptions (string) cached before Sprint 3; removed by `cache:purge --legacy-descriptions`. */
+  legacyDescription: (key: string) => `brvm:description:${key}`,
+  legacyDescriptionPattern: "brvm:description:*",
+  legacyDescriptionPrefixV2: "brvm:description:v2:",
   /** Hash used before Sprint 2, without expiration; removed by `cache:purge --legacy`. */
   legacyDescriptions: "brvm:descriptions",
   /** One key per bulletin analysis, "AAAAMMJJ". */
@@ -46,7 +66,7 @@ const STATE_LOCK_TTL_SECONDS = 90;
 const STATE_LOCK_WAIT_MS = 5000;
 
 /** Operation holding the state lock; only "quotations" is reported to the UI as syncing. */
-export type StateLockKind = "quotations" | "dividends" | "composition" | "maintenance";
+export type StateLockKind = "quotations" | "composition" | "maintenance";
 
 /** Raised when the state lock stays held by another writer beyond the wait budget. */
 export class StateLockBusyError extends Error {
@@ -58,7 +78,10 @@ export class StateLockBusyError extends Error {
 
 /** Token of the lock held by the current async call chain (re-entrant acquisitions). */
 const lockContext = new AsyncLocalStorage<{ token: string }>();
-let memoryLock: { token: string; expiresAt: number } | null = null;
+/** Symbols whose stock lock is held by the current async call chain. */
+const stockLockContext = new AsyncLocalStorage<Set<string>>();
+/** In-memory locks (no Redis), by lock key. */
+const memoryLocks = new Map<string, { token: string; expiresAt: number }>();
 
 /** Releases the Redis lock only when it still holds our token. */
 const RELEASE_LOCK_SCRIPT =
@@ -80,9 +103,7 @@ const COMPOSITION_CONTROL_FIELDS = [
 /** In-memory cache entry with the same lifetime as its Redis counterpart. */
 type Expiring<T> = { value: T; expiresAt: number };
 
-let memoryState: BrvmState | null = null;
-let seedDescriptions: Record<string, string> | null = null;
-const memoryDescriptions = new Map<string, Expiring<string>>();
+const memoryDescriptions = new Map<string, Expiring<CompanyDescription>>();
 let memorySectors: Record<string, string> | null = null;
 let memoryDivCursor = 0;
 const memoryBulletins = new Map<string, Expiring<BulletinAnalysis>>();
@@ -118,7 +139,7 @@ function normalizeStateCountries(state: BrvmState): BrvmState {
 }
 
 /** Copies composition control metadata so a state rewrite never loses it. */
-function copyCompositionControl<T extends BrvmState>(state: T, source?: BrvmState): T {
+function copyCompositionControl<T extends object>(state: T, source?: Partial<BrvmState>): T {
   if (!source) return state;
   for (const field of COMPOSITION_CONTROL_FIELDS) {
     const value = source[field];
@@ -255,56 +276,11 @@ export function reconcileState(stored: BrvmState): BrvmState {
   );
 }
 
-/** Loads repository-provided company descriptions for the in-memory cache. */
-function loadSeedDescriptions(): Record<string, string> {
-  return readJsonFile<Record<string, string>>("data/company_descriptions.json") ?? {};
-}
-
 /** Aligns a stored state on the repository rules; returns null when nothing has to change. */
-function repairState(stored: BrvmState | null): BrvmState | null {
-  if (!stored?.stocks?.length) return loadSeedState();
+function repairState(stored: BrvmState): BrvmState | null {
   if (needsRepositoryReconciliation(stored)) return reconcileState(stored);
   const normalized = normalizeStateCountries(stored);
   return normalized === stored ? null : normalized;
-}
-
-/** Returns the persisted stock state, seeding or reconciling it when necessary. */
-export async function getState(): Promise<BrvmState> {
-  const redis = getRedis();
-  if (redis) {
-    const stored = await redis.get<BrvmState>(KEY_STATE);
-    const repaired = repairState(stored);
-    if (!repaired) {
-      memoryState = stored;
-      return stored as BrvmState;
-    }
-    // Persist the repair under the lock, from a fresh read. When another writer holds
-    // the lock, serve the repaired state without writing: that writer will persist.
-    try {
-      return await withStateLock(
-        "maintenance",
-        async () => {
-          const fresh = await redis.get<BrvmState>(KEY_STATE);
-          const next = repairState(fresh) ?? (fresh as BrvmState);
-          if (next !== fresh) await redis.set(KEY_STATE, next);
-          memoryState = next;
-          return next;
-        },
-        { waitMs: 0 }
-      );
-    } catch (error) {
-      if (error instanceof StateLockBusyError) return repaired;
-      throw error;
-    }
-  }
-
-  if (!memoryState) {
-    memoryState = loadSeedState();
-  }
-  if (needsRepositoryReconciliation(memoryState)) {
-    memoryState = reconcileState(memoryState);
-  }
-  return memoryState;
 }
 
 /**
@@ -316,7 +292,258 @@ function needsRepositoryReconciliation(state: BrvmState): boolean {
   return state.compositionVersion !== COMPOSITION_VERSION || state.stocks.length !== BRVM_30_SIZE;
 }
 
-/** Saves stock state to memory and Redis. Must run inside withStateLock (no lost writes). */
+// ---------------------------------------------------------------------------
+// Persisted model (Sprint 3): one metadata key + one hash per stock.
+//
+//   brvm:meta           JSON  composition list, version, lastSync, composition control
+//   brvm:stock:<SYMB>   hash  field "quote"     market data   (written under the state lock)
+//                             field "dividends" history       (written under the stock lock)
+//
+// The two fields are written separately, so a quotation sync and a dividend sync of
+// the same stock can no longer overwrite each other. Streak, dividend status and latest
+// dividend are derived on read (they depend on today's date).
+// ---------------------------------------------------------------------------
+
+/** Market data of one stock, field "quote" of brvm:stock:<SYMB>. */
+type StoredQuote = Pick<StockData, "currentPrice" | "high" | "low" | "variation" | "sector" | "lastUpdated" | "source">;
+
+/** Dividend history of one stock, field "dividends" of brvm:stock:<SYMB>. */
+type StoredDividends = { dividends: DividendHistory[]; updatedAt: string };
+
+/** Persisted record of one stock; a missing field means "no data yet". */
+type StockRecord = { quote?: StoredQuote; dividends?: StoredDividends };
+
+/** Content of brvm:meta: everything in BrvmState except the per-stock data. */
+type StoredMeta = Omit<BrvmState, "stocks"> & { composition: CompositionEntry[] };
+
+/** Redis key of one stock record. */
+export function stockKey(symbol: string): string {
+  return `${KEY_STOCK_PREFIX}${symbol}`;
+}
+
+let memoryMeta: StoredMeta | null = null;
+const memoryRecords = new Map<string, StockRecord>();
+
+/** Reads brvm:meta. */
+async function readMeta(): Promise<StoredMeta | null> {
+  const redis = getRedis();
+  if (redis) return await redis.get<StoredMeta>(KEY_META);
+  return memoryMeta ? structuredClone(memoryMeta) : null;
+}
+
+/** Writes brvm:meta. */
+async function writeMeta(meta: StoredMeta): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(KEY_META, meta);
+    return;
+  }
+  memoryMeta = structuredClone(meta);
+}
+
+/** Reads the records of the given stocks in a single round trip. */
+async function readRecords(symbols: string[]): Promise<Map<string, StockRecord>> {
+  const records = new Map<string, StockRecord>();
+  const redis = getRedis();
+  if (redis) {
+    if (symbols.length === 0) return records;
+    const pipeline = redis.pipeline();
+    for (const symbol of symbols) pipeline.hgetall(stockKey(symbol));
+    const results = (await pipeline.exec()) as (StockRecord | null)[];
+    symbols.forEach((symbol, i) => {
+      if (results[i]) records.set(symbol, results[i] as StockRecord);
+    });
+    return records;
+  }
+  for (const symbol of symbols) {
+    const record = memoryRecords.get(symbol);
+    if (record) records.set(symbol, structuredClone(record));
+  }
+  return records;
+}
+
+/** Writes one field of several stock records in a single round trip. */
+async function writeRecordFields(fields: { symbol: string; record: StockRecord }[]): Promise<void> {
+  if (fields.length === 0) return;
+  const redis = getRedis();
+  if (redis) {
+    const pipeline = redis.pipeline();
+    for (const { symbol, record } of fields) pipeline.hset(stockKey(symbol), record);
+    await pipeline.exec();
+    return;
+  }
+  for (const { symbol, record } of fields) {
+    memoryRecords.set(symbol, { ...memoryRecords.get(symbol), ...structuredClone(record) });
+  }
+}
+
+/** Deletes the records of stocks that left the composition. */
+async function deleteRecords(symbols: string[]): Promise<void> {
+  if (symbols.length === 0) return;
+  const redis = getRedis();
+  if (redis) {
+    await redis.del(...symbols.map(stockKey));
+    return;
+  }
+  for (const symbol of symbols) memoryRecords.delete(symbol);
+}
+
+/** Splits a state into its metadata (composition list + control fields). */
+function metaFromState(state: BrvmState): StoredMeta {
+  const meta: StoredMeta = {
+    lastSync: state.lastSync || "",
+    compositionVersion: state.compositionVersion || COMPOSITION_VERSION,
+    composition: state.stocks.map((s) => ({
+      symbol: s.symbol,
+      name: s.name,
+      country: normalizeCountryCode(s.country),
+      sector: s.sector,
+    })),
+  };
+  return copyCompositionControl(meta, state);
+}
+
+/** Market data of a stock, as stored in its "quote" field. */
+function quoteFromStock(stock: StockData): StoredQuote {
+  return {
+    currentPrice: stock.currentPrice,
+    high: stock.high,
+    low: stock.low,
+    variation: stock.variation,
+    sector: stock.sector,
+    lastUpdated: stock.lastUpdated || "",
+    source: stock.source,
+  };
+}
+
+/** Latest of two ISO timestamps ("" when both are empty). */
+function latestTimestamp(a: string | undefined, b: string | undefined): string {
+  return (a || "") > (b || "") ? a || "" : b || "";
+}
+
+/** BrvmState fields held by brvm:meta (everything but the composition list). */
+function controlFromMeta(meta: StoredMeta): Omit<BrvmState, "stocks"> {
+  const control: Omit<BrvmState, "stocks"> & { composition?: CompositionEntry[] } = { ...meta };
+  delete control.composition;
+  return control;
+}
+
+/** Rebuilds the served state from brvm:meta and the stock records. */
+function assembleState(meta: StoredMeta, records: Map<string, StockRecord>): BrvmState {
+  const stocks = meta.composition.map((entry) => {
+    const record = records.get(entry.symbol);
+    const quote = record?.quote;
+    return processStockDividends(
+      {
+        name: entry.name,
+        symbol: entry.symbol,
+        country: entry.country,
+        currentPrice: quote?.currentPrice ?? null,
+        high: quote?.high ?? null,
+        low: quote?.low ?? null,
+        variation: quote?.variation ?? null,
+        sector: quote?.sector || entry.sector,
+        dividends: record?.dividends?.dividends ?? [],
+        lastUpdated: latestTimestamp(quote?.lastUpdated, record?.dividends?.updatedAt),
+        // A stock never quoted has no market data: it is pending (no invented price).
+        source: quote?.source ?? "pending",
+      },
+      // Empty map: keep the stored sector instead of re-deriving it from the defaults.
+      {}
+    );
+  });
+  return { ...controlFromMeta(meta), stocks };
+}
+
+/** Reads the full served state, or null when brvm:meta does not exist yet. */
+async function readAssembledState(): Promise<BrvmState | null> {
+  const meta = await readMeta();
+  if (!meta) return null;
+  const records = await readRecords(meta.composition.map((e) => e.symbol));
+  return assembleState(meta, records);
+}
+
+/**
+ * Writes a complete state, dividends included. Only used to create the model (seed or
+ * migration), when no dividend writer can hold a record yet. Caller holds the state lock.
+ * brvm:meta is written last: it is the commit marker. An interrupted write leaves no
+ * metadata, so readers never see a partial state and the next access starts over.
+ */
+async function writeFullState(state: BrvmState): Promise<void> {
+  const normalized = normalizeStateCountries(state);
+  await writeRecordFields(
+    normalized.stocks.map((stock) => ({
+      symbol: stock.symbol,
+      record: {
+        quote: quoteFromStock(stock),
+        dividends: { dividends: stock.dividends ?? [], updatedAt: "" },
+      },
+    }))
+  );
+  await writeMeta(metaFromState(normalized));
+}
+
+/**
+ * Creates brvm:meta and the stock records on first access: from the pre-Sprint 3 single
+ * document brvm:state when it exists (then deleted once the new model reads back
+ * correctly), otherwise from the repository seed. Caller holds the state lock.
+ */
+async function initializeStateModel(): Promise<BrvmState> {
+  const existing = await readAssembledState();
+  if (existing) return existing;
+
+  const redis = getRedis();
+  const legacy = redis ? await redis.get<BrvmState>(KEY_LEGACY_STATE) : null;
+  const source = legacy?.stocks?.length ? (repairState(legacy) ?? legacy) : loadSeedState();
+  await writeFullState(source);
+
+  const written = await readAssembledState();
+  if (!written || written.stocks.length !== source.stocks.length) {
+    throw new Error("La migration de l'état vers les clés par titre n'a pas pu être relue.");
+  }
+  if (redis && legacy) {
+    await redis.del(KEY_LEGACY_STATE);
+    console.info(`State migrated from ${KEY_LEGACY_STATE} to ${KEY_META} + ${written.stocks.length} stock keys.`);
+  }
+  return written;
+}
+
+/** Returns the persisted stock state, creating, migrating or reconciling it when necessary. */
+export async function getState(): Promise<BrvmState> {
+  const stored = await readAssembledState();
+  const repaired = stored ? repairState(stored) : null;
+  if (stored && !repaired) return stored;
+
+  // Create or repair under the lock, from a fresh read. When another writer holds the
+  // lock, serve the computed state without writing: that writer, or the next read, persists.
+  try {
+    return await withStateLock(
+      "maintenance",
+      async () => {
+        const fresh = await initializeStateModel();
+        const next = repairState(fresh);
+        if (!next) return fresh;
+        await saveState(next);
+        return next;
+      },
+      { waitMs: 0 }
+    );
+  } catch (error) {
+    if (!(error instanceof StateLockBusyError)) throw error;
+    if (repaired) return repaired;
+    // Never initialized and busy: serve the state the initialization would write.
+    const redis = getRedis();
+    const legacy = redis ? await redis.get<BrvmState>(KEY_LEGACY_STATE) : null;
+    const source = legacy?.stocks?.length ? legacy : loadSeedState();
+    return repairState(source) ?? normalizeStateCountries(source);
+  }
+}
+
+/**
+ * Persists the market data ("quote") of every stock, then the metadata, then deletes the
+ * records of stocks that left the composition. Dividend histories are never written here
+ * (see saveStockDividends). Must run inside withStateLock (no lost writes).
+ */
 export async function saveState(state: BrvmState): Promise<void> {
   if (!lockContext.getStore()) {
     throw new Error("saveState must be called inside withStateLock.");
@@ -325,11 +552,38 @@ export async function saveState(state: BrvmState): Promise<void> {
     ...state,
     compositionVersion: state.compositionVersion || COMPOSITION_VERSION,
   });
-  memoryState = normalized;
-  const redis = getRedis();
-  if (redis) {
-    await redis.set(KEY_STATE, normalized);
+  const previous = await readMeta();
+  const kept = new Set(normalized.stocks.map((s) => s.symbol));
+  const removed = (previous?.composition ?? []).map((e) => e.symbol).filter((symbol) => !kept.has(symbol));
+
+  await writeRecordFields(normalized.stocks.map((stock) => ({ symbol: stock.symbol, record: { quote: quoteFromStock(stock) } })));
+  await writeMeta(metaFromState(normalized));
+  for (const symbol of removed) {
+    // Delete under the stock lock: a dividend write in flight finishes first, and any later
+    // one sees the new composition and skips (saveStockDividends), so no key is recreated.
+    try {
+      await withStockLock(symbol, () => deleteRecords([symbol]));
+    } catch (error) {
+      if (!(error instanceof StateLockBusyError)) throw error;
+      // The composition is already saved: an orphan record is ignored on read.
+      console.warn(`Record of ${symbol} left in place: its stock lock stayed busy.`);
+    }
   }
+}
+
+/**
+ * Persists the dividend history of one stock, without touching its market data.
+ * Must run inside withStockLock for that symbol. Returns false, without writing, when the
+ * stock is no longer in the composition (it left while its history was being scraped).
+ */
+export async function saveStockDividends(symbol: string, dividends: DividendHistory[], updatedAt: string): Promise<boolean> {
+  if (!stockLockContext.getStore()?.has(symbol)) {
+    throw new Error(`saveStockDividends must be called inside withStockLock("${symbol}").`);
+  }
+  const meta = await readMeta();
+  if (!meta?.composition.some((entry) => entry.symbol === symbol)) return false;
+  await writeRecordFields([{ symbol, record: { dividends: { dividends, updatedAt } } }]);
+  return true;
 }
 
 /** Composition control metadata that can be updated without touching the served stocks. */
@@ -353,51 +607,77 @@ export async function updateCompositionControl(update: CompositionControlUpdate)
 /** Applies a composition control update on a fresh read; the caller holds the state lock. */
 async function applyCompositionControl(update: CompositionControlUpdate): Promise<BrvmState> {
   const current = await getState();
-  const next: BrvmState = { ...current };
+  const meta = (await readMeta()) ?? metaFromState(current);
 
-  if (update.lastAnalyzedAvisUrl !== undefined) next.lastAnalyzedAvisUrl = update.lastAnalyzedAvisUrl;
-  if (update.lastCompositionCheckUrl !== undefined) next.lastCompositionCheckUrl = update.lastCompositionCheckUrl;
-  if (update.lastCompositionCheckAt !== undefined) next.lastCompositionCheckAt = update.lastCompositionCheckAt;
-  if (update.lastUnchangedAvisUrl !== undefined) next.lastUnchangedAvisUrl = update.lastUnchangedAvisUrl;
+  if (update.lastAnalyzedAvisUrl !== undefined) meta.lastAnalyzedAvisUrl = update.lastAnalyzedAvisUrl;
+  if (update.lastCompositionCheckUrl !== undefined) meta.lastCompositionCheckUrl = update.lastCompositionCheckUrl;
+  if (update.lastCompositionCheckAt !== undefined) meta.lastCompositionCheckAt = update.lastCompositionCheckAt;
+  if (update.lastUnchangedAvisUrl !== undefined) meta.lastUnchangedAvisUrl = update.lastUnchangedAvisUrl;
   if (update.pendingComposition !== undefined) {
     if (update.pendingComposition === null) {
-      delete next.pendingComposition;
+      delete meta.pendingComposition;
     } else {
-      next.pendingComposition = update.pendingComposition;
+      meta.pendingComposition = update.pendingComposition;
     }
   }
 
-  await saveState(next);
-  return next;
+  // Only brvm:meta changes: the stock records are left as they are.
+  await writeMeta(meta);
+  return { ...current, ...controlFromMeta(meta), stocks: current.stocks };
 }
 
-/** Tries once to take the state lock; returns the token on success. */
-async function tryAcquireStateLock(kind: StateLockKind): Promise<string | null> {
-  const token = `${kind}:${randomUUID()}`;
+// ---------------------------------------------------------------------------
+// Locks
+// ---------------------------------------------------------------------------
+
+/** Tries once to take a lock key; returns the token on success. */
+async function tryAcquireLock(key: string, tokenPrefix: string): Promise<string | null> {
+  const token = `${tokenPrefix}:${randomUUID()}`;
   const redis = getRedis();
   if (redis) {
-    const result = await redis.set(KEY_SYNCING, token, { nx: true, ex: STATE_LOCK_TTL_SECONDS });
+    const result = await redis.set(key, token, { nx: true, ex: STATE_LOCK_TTL_SECONDS });
     return result === "OK" ? token : null;
   }
   const now = Date.now();
-  if (memoryLock && memoryLock.expiresAt > now) return null;
-  memoryLock = { token, expiresAt: now + STATE_LOCK_TTL_SECONDS * 1000 };
+  const current = memoryLocks.get(key);
+  if (current && current.expiresAt > now) return null;
+  memoryLocks.set(key, { token, expiresAt: now + STATE_LOCK_TTL_SECONDS * 1000 });
   return token;
 }
 
-/** Releases the state lock if it is still ours (an expired lock may belong to someone else). */
-async function releaseStateLock(token: string): Promise<void> {
+/** Releases a lock key if it is still ours (an expired lock may belong to someone else). */
+async function releaseLock(key: string, token: string): Promise<void> {
   const redis = getRedis();
   if (redis) {
-    await redis.eval(RELEASE_LOCK_SCRIPT, [KEY_SYNCING], [token]);
+    await redis.eval(RELEASE_LOCK_SCRIPT, [key], [token]);
     return;
   }
-  if (memoryLock?.token === token) memoryLock = null;
+  if (memoryLocks.get(key)?.token === token) memoryLocks.delete(key);
+}
+
+/** Runs `fn` once `key` is acquired, waiting up to `waitMs` with exponential backoff. */
+async function runWithLock<T>(key: string, tokenPrefix: string, waitMs: number, fn: (token: string) => Promise<T>): Promise<T> {
+  const deadline = Date.now() + waitMs;
+  let delay = 100;
+  for (;;) {
+    const token = await tryAcquireLock(key, tokenPrefix);
+    if (token) {
+      try {
+        return await fn(token);
+      } finally {
+        await releaseLock(key, token);
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new StateLockBusyError();
+    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
+    delay = Math.min(delay * 2, 1000);
+  }
 }
 
 /**
- * Runs `fn` while holding the single state lock, so every read-modify-write of
- * `brvm:state` is serialized. Waits up to `waitMs` (default 5 s) for the lock, then
+ * Runs `fn` while holding the single state lock, so every write of brvm:meta and of the
+ * stock market data is serialized. Waits up to `waitMs` (default 5 s) for the lock, then
  * throws StateLockBusyError. Re-entrant: nested calls in the same async chain reuse it.
  */
 export async function withStateLock<T>(
@@ -406,23 +686,24 @@ export async function withStateLock<T>(
   { waitMs = STATE_LOCK_WAIT_MS }: { waitMs?: number } = {}
 ): Promise<T> {
   if (lockContext.getStore()) return fn();
+  return runWithLock(KEY_SYNCING, kind, waitMs, (token) => lockContext.run({ token }, fn));
+}
 
-  const deadline = Date.now() + waitMs;
-  let delay = 100;
-  for (;;) {
-    const token = await tryAcquireStateLock(kind);
-    if (token) {
-      try {
-        return await lockContext.run({ token }, fn);
-      } finally {
-        await releaseStateLock(token);
-      }
-    }
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new StateLockBusyError();
-    await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
-    delay = Math.min(delay * 2, 1000);
-  }
+/**
+ * Runs `fn` while holding the lock of one stock (brvm:lock:stock:<SYMB>), so dividend
+ * writes of that stock are serialized without blocking the other stocks or a quotation
+ * sync. Waits up to `waitMs` (default 5 s), then throws StateLockBusyError.
+ */
+export async function withStockLock<T>(
+  symbol: string,
+  fn: () => Promise<T>,
+  { waitMs = STATE_LOCK_WAIT_MS }: { waitMs?: number } = {}
+): Promise<T> {
+  const held = stockLockContext.getStore();
+  if (held?.has(symbol)) return fn();
+  return runWithLock(`${KEY_STOCK_LOCK_PREFIX}${symbol}`, "dividends", waitMs, () =>
+    stockLockContext.run(new Set([...(held ?? []), symbol]), fn)
+  );
 }
 
 /** Reports whether a quotation synchronization currently holds the state lock. */
@@ -433,7 +714,8 @@ export async function isSyncing(): Promise<boolean> {
     // "1" is the lock value written by versions before the token-based lock.
     return typeof value === "string" && (value === "1" || value.startsWith("quotations:"));
   }
-  return Boolean(memoryLock && memoryLock.expiresAt > Date.now() && memoryLock.token.startsWith("quotations:"));
+  const lock = memoryLocks.get(KEY_SYNCING);
+  return Boolean(lock && lock.expiresAt > Date.now() && lock.token.startsWith("quotations:"));
 }
 
 /** Returns the persisted symbol-to-sector map or its default value. */
@@ -458,29 +740,21 @@ export async function saveSectorMap(map: Record<string, string>): Promise<void> 
   }
 }
 
-/**
- * Returns a cached company description by its normalized key ("SYMB.pays"). A description
- * shipped in data/company_descriptions.json is cached again (30 days) on first read.
- */
-export async function getDescription(key: string): Promise<string | null> {
+/** Returns a cached, sourced company description by its normalized key ("SYMB.pays"). */
+export async function getDescription(key: string): Promise<CompanyDescription | null> {
   const redis = getRedis();
   if (redis) {
-    const fromRedis = await redis.get<string>(CACHE_KEYS.description(key));
+    const fromRedis = await redis.get<CompanyDescription>(CACHE_KEYS.description(key));
     if (fromRedis) return fromRedis;
   }
-
-  const fromMemory = readExpiring(memoryDescriptions, key);
-  if (fromMemory) return fromMemory;
-
-  seedDescriptions ??= loadSeedDescriptions();
-  const seeded = seedDescriptions[key];
-  if (!seeded) return null;
-  await saveDescription(key, seeded);
-  return seeded;
+  return readExpiring(memoryDescriptions, key);
 }
 
-/** Saves a company description to memory and Redis, both expiring after 30 days. */
-export async function saveDescription(key: string, description: string): Promise<void> {
+/** Saves a sourced company description to memory and Redis, both expiring after 30 days. */
+export async function saveDescription(key: string, description: CompanyDescription): Promise<void> {
+  if (description.sources.length === 0) {
+    throw new Error("Une description sans source ne doit pas être mise en cache.");
+  }
   writeExpiring(memoryDescriptions, key, description, DESCRIPTION_TTL_SECONDS);
   const redis = getRedis();
   if (redis) {

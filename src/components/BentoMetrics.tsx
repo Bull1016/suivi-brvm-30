@@ -17,14 +17,14 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, co
   return (
     <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6 mb-6">
       {/* Card 1: Stocks count */}
-      <div className="bg-white border-2 border-[#141414] rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_#141414]">
-        <span className="text-xs text-[#141414]/80 font-bold uppercase tracking-wider font-mono block">
+      <div className="bg-white border-2 border-ink rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_var(--color-ink)]">
+        <span className="text-xs text-ink/80 font-bold uppercase tracking-wider font-mono block">
           Actions Suivies
         </span>
-        <h3 className="text-2xl sm:text-3xl font-black font-mono text-[#141414] mt-0.5">
+        <h3 className="text-2xl sm:text-3xl font-black font-mono text-ink mt-0.5">
           {stats.count} / 30
         </h3>
-        <div className="flex items-center space-x-1 mt-1 text-xs text-[#141414]/80 font-mono">
+        <div className="flex items-center space-x-1 mt-1 text-xs text-ink/80 font-mono">
           <span>
             {compositionVersion
               ? `Composition officielle (Avis ${compositionVersion})`
@@ -50,13 +50,13 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, co
       </div>
 
       {/* Card 2: Average variation */}
-      <div className="bg-[#141414] text-[#E4E3E0] border-2 border-[#141414] rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_rgba(0,0,0,0.15)]">
-        <span className="text-xs text-[#E4E3E0]/80 font-bold uppercase tracking-wider font-mono block">
+      <div className="bg-ink text-paper border-2 border-ink rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_rgba(0,0,0,0.15)]">
+        <span className="text-xs text-paper/80 font-bold uppercase tracking-wider font-mono block">
           Variation Moyenne
         </span>
         <div className="flex items-center mt-0.5 space-x-1.5">
           {stats.averageVariation === null ? (
-            <span className="text-2xl sm:text-3xl font-black font-mono text-[#E4E3E0]/80">—</span>
+            <span className="text-2xl sm:text-3xl font-black font-mono text-paper/80">—</span>
           ) : (
             <>
               <span
@@ -75,20 +75,20 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, co
             </>
           )}
         </div>
-        <p className="text-xs text-[#E4E3E0]/80 mt-1 font-mono">
+        <p className="text-xs text-paper/80 mt-1 font-mono">
           Moyenne des 30 titres de l'indice
         </p>
       </div>
 
       {/* Card 3: Dividends streak counts */}
-      <div className="bg-white border-2 border-[#141414] rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_#141414]">
-        <span className="text-xs text-[#141414]/80 font-bold uppercase tracking-wider font-mono block">
+      <div className="bg-white border-2 border-ink rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_var(--color-ink)]">
+        <span className="text-xs text-ink/80 font-bold uppercase tracking-wider font-mono block">
           Payeurs Réguliers
         </span>
         <h3 className="text-2xl sm:text-3xl font-black font-mono text-emerald-700 mt-0.5">
           {stats.dividendEligibleCount}
         </h3>
-        <p className="text-xs text-[#141414]/80 mt-1 font-mono">
+        <p className="text-xs text-ink/80 mt-1 font-mono">
           Versements continus (≥ 3 ans)
         </p>
       </div>

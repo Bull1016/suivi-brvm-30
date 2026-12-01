@@ -20,16 +20,16 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({ statusMsg }) => {
           transition={prefersReducedMotion ? { duration: 0 } : undefined}
           role={statusMsg.type === "error" ? "alert" : "status"}
           aria-live={statusMsg.type === "error" ? "assertive" : "polite"}
-          className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 shadow-[4px_4px_0px_#141414] border-2 border-[#141414] px-6 py-3 flex items-center space-x-3 text-xs font-bold uppercase tracking-wider font-mono ${
+          className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 shadow-[4px_4px_0px_var(--color-ink)] border-2 border-ink px-6 py-3 flex items-center space-x-3 text-xs font-bold uppercase tracking-wider font-mono ${
             statusMsg.type === "success"
-              ? "bg-emerald-100 text-[#141414]"
+              ? "bg-emerald-100 text-ink"
               : statusMsg.type === "error"
-              ? "bg-rose-100 text-[#141414]"
-              : "bg-blue-100 text-[#141414]"
+              ? "bg-rose-100 text-ink"
+              : "bg-blue-100 text-ink"
           }`}
         >
           <div
-            className={`w-3 h-3 border border-[#141414] ${
+            className={`w-3 h-3 border border-ink ${
               statusMsg.type === "success"
                 ? "bg-emerald-500"
                 : statusMsg.type === "error"

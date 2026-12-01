@@ -1,4 +1,5 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, Type, type GenerateContentResponse } from "@google/genai";
+import type { BulletinSource } from "./types.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -17,37 +18,50 @@ export function getGemini(): GoogleGenAI | null {
   return ai;
 }
 
-/** Generates a French company description with Gemini when the client is available. */
+/** Web sources cited by a grounded Gemini answer (Google Search), without duplicates. */
+function groundingSources(response: GenerateContentResponse): BulletinSource[] {
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const sources: BulletinSource[] = [];
+  const seen = new Set<string>();
+  for (const chunk of chunks) {
+    const web = (chunk as { web?: { title?: string; uri?: string } }).web;
+    if (web?.uri && !seen.has(web.uri)) {
+      seen.add(web.uri);
+      sources.push({ title: web.title || web.uri, uri: web.uri });
+    }
+  }
+  return sources;
+}
+
+/**
+ * Generates a French company description grounded with Google Search (audit M-06).
+ * Returns null without a client, without text, or when no web source backs the answer:
+ * an unsourced description is never shown nor cached.
+ */
 export async function generateCompanyDescription(
   companyName: string,
   symbol: string,
   country: string
-): Promise<string | null> {
+): Promise<{ description: string; sources: BulletinSource[] } | null> {
   const client = getGemini();
   if (!client) return null;
 
-  const prompt = `Provide a professional, realistic, and highly informative company description in French of 1 to 3 paragraphs for the BRVM-listed company "${companyName}" (symbol: ${symbol}, country: ${country.toUpperCase()}). Describe its primary business sector (e.g. banking, telecommunications, agriculture, energy, etc.), its history, its services, and its position on the regional market. Return ONLY a JSON object with a single 'description' string property.`;
+  const prompt = `Rédige en français une présentation factuelle de 1 à 3 paragraphes de l'entreprise "${companyName}", cotée à la BRVM (symbole ${symbol}, pays ${country.toUpperCase()}).
+Utilise la recherche web et n'écris que ce que les sources trouvées confirment : activité principale, services, implantation.
+N'invente aucune date, aucun chiffre, aucun classement. Si une information n'est pas confirmée par une source, omets-la.
+Réponds uniquement par le texte de la présentation, sans titre, sans liste et sans mise en forme Markdown.`;
 
-  const geminiResponse = await client.models.generateContent({
+  // Plain text answer: the JSON response mode is not used together with the search tool.
+  const response = await client.models.generateContent({
     model: GEMINI_MODEL,
     contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          description: { type: Type.STRING },
-        },
-        required: ["description"],
-      },
-    },
+    config: { tools: [{ googleSearch: {} }] },
   });
 
-  const resultObj = JSON.parse(geminiResponse.text?.trim() || "{}") as { description?: string };
-  if (resultObj.description && resultObj.description.trim().length > 10) {
-    return resultObj.description.trim();
-  }
-  return null;
+  const description = response.text?.trim() || "";
+  const sources = groundingSources(response);
+  if (description.length <= 10 || sources.length === 0) return null;
+  return { description, sources };
 }
 
 /**
@@ -138,14 +152,5 @@ Cite uniquement des informations cohérentes avec un BOC BRVM.`;
     throw new Error("Gemini n'a renvoyé aucune analyse.");
   }
 
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const sources: { title: string; uri: string }[] = [];
-  for (const chunk of chunks) {
-    const web = (chunk as { web?: { title?: string; uri?: string } }).web;
-    if (web?.uri) {
-      sources.push({ title: web.title || web.uri, uri: web.uri });
-    }
-  }
-
-  return { analysis, sources };
+  return { analysis, sources: groundingSources(response) };
 }

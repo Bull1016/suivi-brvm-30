@@ -29,7 +29,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
     <div
       role="tablist"
       aria-label="Sections de suivi BRVM"
-      className="flex border-b-2 border-[#141414] mb-6 font-mono font-bold text-xs uppercase tracking-wider overflow-x-auto whitespace-nowrap"
+      className="flex border-b-2 border-ink mb-6 font-mono font-bold text-xs uppercase tracking-wider overflow-x-auto whitespace-nowrap"
     >
       <button
         ref={(element) => { tabRefs.current.STOCKS = element; }}
@@ -41,10 +41,10 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
         tabIndex={activeTab === "STOCKS" ? 0 : -1}
         onClick={() => onTabChange("STOCKS")}
         onKeyDown={(event) => handleKeyDown(event, "STOCKS")}
-        className={`px-5 py-3 border-t-2 border-l-2 border-r-2 border-[#141414] transition-all duration-200 focus-visible:ring-2 focus-visible:ring-blue-500 ${
+        className={`px-5 py-3 border-t-2 border-l-2 border-r-2 border-ink transition-all duration-200 focus-visible:ring-2 focus-visible:ring-blue-500 ${
           activeTab === "STOCKS"
-            ? "bg-white text-[#141414] border-b-2 border-b-white translate-y-[2px]"
-            : "bg-[#E4E3E0]/40 text-[#141414]/60 hover:text-[#141414] hover:bg-[#E4E3E0]/70"
+            ? "bg-white text-ink border-b-2 border-b-white translate-y-[2px]"
+            : "bg-paper/40 text-ink/60 hover:text-ink hover:bg-paper/70"
         }`}
       >
         📊 Cotations
@@ -59,10 +59,10 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
         tabIndex={activeTab === "BULLETINS" ? 0 : -1}
         onClick={() => onTabChange("BULLETINS")}
         onKeyDown={(event) => handleKeyDown(event, "BULLETINS")}
-        className={`px-5 py-3 border-t-2 border-l-2 border-r-2 border-[#141414] ml-2 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-rose-500 flex items-center space-x-2 relative ${
+        className={`px-5 py-3 border-t-2 border-l-2 border-r-2 border-ink ml-2 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-rose-500 flex items-center space-x-2 relative ${
           activeTab === "BULLETINS"
-            ? "bg-white text-[#141414] border-b-2 border-b-white translate-y-[2px]"
-            : "bg-[#E4E3E0]/40 text-[#141414]/60 hover:text-[#141414] hover:bg-[#E4E3E0]/70"
+            ? "bg-white text-ink border-b-2 border-b-white translate-y-[2px]"
+            : "bg-paper/40 text-ink/60 hover:text-ink hover:bg-paper/70"
         }`}
       >
         <span className="hidden sm:inline">📰 Bulletins Officiels (BOC)</span>

@@ -48,6 +48,11 @@ function useRedis(enabled: boolean) {
 }
 
 const ANALYSIS = { analysis: "# BOC", sources: [{ title: "BRVM", uri: "https://www.brvm.org" }] };
+const DESCRIPTION = {
+  description: "Sonatel est l'opérateur historique de télécommunications du Sénégal.",
+  sources: [{ title: "Sonatel", uri: "https://www.sonatel.sn" }],
+  generatedAt: "2026-11-30T00:00:00.000Z",
+};
 
 beforeEach(() => {
   fakeRedis.data.clear();
@@ -62,21 +67,25 @@ afterEach(() => {
 });
 
 describe("AI cache TTL in Redis (audit M-05)", () => {
-  it("stores one key per description, expiring after 30 days", async () => {
+  it("stores one v2 key per sourced description, expiring after 30 days", async () => {
     useRedis(true);
     const { store } = await load();
-    await store.saveDescription("SNTS.sn", "Sonatel");
-    expect(fakeRedis.sets).toContainEqual({ key: "brvm:description:SNTS.sn", opts: { ex: 30 * DAY } });
-    expect(await store.getDescription("SNTS.sn")).toBe("Sonatel");
+    await store.saveDescription("SNTS.sn", DESCRIPTION);
+    expect(fakeRedis.sets).toContainEqual({ key: "brvm:description:v2:SNTS.sn", opts: { ex: 30 * DAY } });
+    expect(await store.getDescription("SNTS.sn")).toEqual(DESCRIPTION);
   });
 
-  it("caches a repository seed description with the same TTL on first read", async () => {
+  it("ignores an unsourced description cached before Sprint 3 (audit M-06)", async () => {
     useRedis(true);
     const { store } = await load();
-    const seed = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "company_descriptions.json"), "utf-8"));
-    expect(await store.getDescription("BOAB.bj")).toBe(seed["BOAB.bj"]);
-    expect(fakeRedis.sets).toContainEqual({ key: "brvm:description:BOAB.bj", opts: { ex: 30 * DAY } });
-    expect(await store.getDescription("ZZZZ.ci")).toBeNull();
+    fakeRedis.data.set("brvm:description:BOAB.bj", "Ancienne description sans source");
+    expect(await store.getDescription("BOAB.bj")).toBeNull();
+  });
+
+  it("refuses to cache a description without source (audit M-06)", async () => {
+    useRedis(true);
+    const { store } = await load();
+    await expect(store.saveDescription("SNTS.sn", { ...DESCRIPTION, sources: [] })).rejects.toThrow(/sans source/);
   });
 
   it("stores bulletin analyses for 30 days", async () => {
@@ -94,11 +103,11 @@ describe("AI cache TTL in memory (audit M-05)", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-30T00:00:00Z"));
     const { store } = await load();
-    await store.saveDescription("SNTS.sn", "Sonatel");
+    await store.saveDescription("SNTS.sn", DESCRIPTION);
     await store.saveBulletinAnalysis("20261127", ANALYSIS);
 
     vi.setSystemTime(new Date("2026-12-29T23:59:00Z"));
-    expect(await store.getDescription("SNTS.sn")).toBe("Sonatel");
+    expect(await store.getDescription("SNTS.sn")).toEqual(DESCRIPTION);
     expect(await store.getBulletinAnalysis("20261127")).toEqual(ANALYSIS);
 
     vi.setSystemTime(new Date("2026-12-30T00:00:01Z"));
@@ -177,24 +186,38 @@ describe("cache:purge script (audit M-05)", () => {
       "brvm:state",
       "brvm:bulletins",
       "brvm:descriptions",
-      "brvm:description:SNTS.sn",
-      "brvm:description:BOAB.bj",
+      "brvm:description:v2:SNTS.sn",
+      "brvm:description:v2:BOAB.bj",
       "brvm:bulletin:20261127",
       "brvm:bulletin:20261126",
     ]);
 
     expect(await purgeCache(redis, parsePurgeArgs(["--description", "SNTS.sn", "--bulletin", "20261127"]))).toEqual([
-      "brvm:description:SNTS.sn",
+      "brvm:description:v2:SNTS.sn",
       "brvm:bulletin:20261127",
     ]);
 
     await purgeCache(redis, parsePurgeArgs(["--descriptions", "--bulletins", "--legacy"]));
     expect(deleted).toEqual(
-      expect.arrayContaining(["brvm:description:BOAB.bj", "brvm:bulletin:20261126", "brvm:descriptions"])
+      expect.arrayContaining(["brvm:description:v2:BOAB.bj", "brvm:bulletin:20261126", "brvm:descriptions"])
     );
     // The bulletin analysis pattern must not catch the bulletin list, nor touch the state.
     expect([...existing].sort()).toEqual(["brvm:bulletins", "brvm:state"]);
 
     expect(await purgeCache(redis, parsePurgeArgs(["--bulletin-list"]))).toEqual(["brvm:bulletins"]);
+  });
+
+  it("deletes only the unsourced descriptions cached before Sprint 3 with --legacy-descriptions", async () => {
+    const { redis, existing } = purgeRedis([
+      "brvm:description:SNTS.sn",
+      "brvm:description:BOAB.bj",
+      "brvm:description:v2:SNTS.sn",
+      "brvm:descriptions",
+    ]);
+    expect((await purgeCache(redis, parsePurgeArgs(["--legacy-descriptions"]))).sort()).toEqual([
+      "brvm:description:BOAB.bj",
+      "brvm:description:SNTS.sn",
+    ]);
+    expect([...existing].sort()).toEqual(["brvm:description:v2:SNTS.sn", "brvm:descriptions"]);
   });
 });
