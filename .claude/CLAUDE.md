@@ -1,7 +1,23 @@
-# AGENTS.md — Bull Investment Tracker (suivi-brvm-30)
+# CLAUDE.md — Bull Investment Tracker (suivi-brvm-30)
 
-Instructions pour les agents (et nouveaux membres de l'équipe) qui travaillent sur ce dépôt.
+Mémoire de projet chargée automatiquement par Claude Code (`.claude/CLAUDE.md`).
+Elle sert aussi de guide aux nouveaux membres de l'équipe.
 Pour le détail de l'architecture et l'historique des décisions : `README.md` et `docs/AUDIT_COMPLET_2026-11-30.md`.
+
+## 0. Règles de travail pour Claude Code
+
+- Répondre à l'utilisateur **en français**.
+- **Avant de déclarer une tâche terminée** : `npm run lint && npm test && npm run build`. Signaler tout échec tel quel.
+- Ne jamais committer ni pousser sur `main` : une branche par sujet, puis une PR (voir §7).
+  Committer ou pousser uniquement à la demande de l'utilisateur.
+- **Demander avant** de déployer, de modifier les variables Vercel, d'écrire ou de purger le Redis
+  de production, ou de lancer `npm audit fix --force` (montées majeures).
+- Ne jamais lire, afficher ni committer `.env` ou un secret (`GEMINI_API_KEY`, `CRON_SECRET`,
+  `ADMIN_TOKEN`, jetons Upstash).
+- Les tests n'appellent jamais le réseau ; `npm run check:sectors` le fait (brvm.org) : ne le lancer
+  que pour un diagnostic de scraping.
+- Si un point de l'audit est traité, cocher la case correspondante dans la §11 de
+  `docs/AUDIT_COMPLET_2026-11-30.md` dans la même PR.
 
 ## 1. Vue d'ensemble
 
