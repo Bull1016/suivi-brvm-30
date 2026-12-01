@@ -34,6 +34,9 @@ function renderDrawer(description: string | null, sources: BulletinSource[], ext
       dividendUpdateMsg={null}
       onSyncDividends={() => undefined}
       lastYear={2025}
+      isCompared={false}
+      isComparisonFull={false}
+      onToggleCompare={() => undefined}
       {...extra}
     />
   );

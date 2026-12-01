@@ -6,12 +6,14 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
-  Clock
+  Clock,
+  Columns3
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import type { BulletinSource, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import { formatPrice, formatVariation } from "../utils/formatters";
+import { useModalDialog } from "../hooks/useModalDialog";
 
 interface StockDetailDrawerProps {
   selectedStock: StockData | null;
@@ -24,6 +26,11 @@ interface StockDetailDrawerProps {
   dividendUpdateMsg: string | null;
   onSyncDividends: (symbol: string) => void;
   lastYear: number;
+  /** Whether the stock is in the comparator (FEAT-11). */
+  isCompared: boolean;
+  /** Whether the comparator already holds its maximum of stocks. */
+  isComparisonFull: boolean;
+  onToggleCompare: (symbol: string) => void;
 }
 
 export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
@@ -35,7 +42,10 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
   isUpdatingDividends,
   dividendUpdateMsg,
   onSyncDividends,
-  lastYear
+  lastYear,
+  isCompared,
+  isComparisonFull,
+  onToggleCompare
 }) => {
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
@@ -44,61 +54,7 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
     ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
     : false;
 
-  React.useEffect(() => {
-    if (!isOpen) return;
-
-    const previouslyFocusedElement = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    const focusFrame = window.requestAnimationFrame(() => {
-      closeButtonRef.current?.focus();
-    });
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-
-      if (e.key !== "Tab" || !dialogRef.current) return;
-
-      const focusableElements = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        )
-      );
-      if (focusableElements.length === 0) {
-        e.preventDefault();
-        dialogRef.current.focus();
-        return;
-      }
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      const activeElement = document.activeElement;
-      if (e.shiftKey && (activeElement === firstElement || !dialogRef.current.contains(activeElement))) {
-        e.preventDefault();
-        lastElement.focus();
-      } else if (!e.shiftKey && activeElement === lastElement) {
-        e.preventDefault();
-        firstElement.focus();
-      }
-    };
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-      if (previouslyFocusedElement?.isConnected) {
-        previouslyFocusedElement.focus();
-      }
-    };
-  }, [isOpen, onClose]);
+  useModalDialog(isOpen, dialogRef, closeButtonRef, onClose);
 
   return (
     <AnimatePresence>
@@ -397,6 +353,23 @@ formatVariation(selectedStock.variation)
                   <span>{isUpdatingDividends ? "Mise à jour…" : "Recharger"}</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => onToggleCompare(selectedStock.symbol)}
+                disabled={!isCompared && isComparisonFull}
+                aria-describedby={!isCompared && isComparisonFull ? "compare-full-hint" : undefined}
+                className="w-full h-11 bg-white hover:bg-slate-50 text-ink rounded-none border-2 border-ink font-bold text-xs uppercase tracking-wider shadow-[2px_2px_0px_var(--color-ink)] inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                id={`btn-compare-${selectedStock.symbol}`}
+              >
+                <Columns3 className="w-4 h-4" aria-hidden="true" />
+                <span>{isCompared ? "Retirer du comparateur" : "Ajouter au comparateur"}</span>
+              </button>
+              {!isCompared && isComparisonFull && (
+                <p id="compare-full-hint" className="text-center text-xs text-ink/80">
+                  Le comparateur contient déjà 3 titres : retirez-en un pour ajouter celui-ci.
+                </p>
+              )}
 
               {dividendUpdateMsg && (
                 <p className="text-center text-xs font-bold text-emerald-800 uppercase font-sans">

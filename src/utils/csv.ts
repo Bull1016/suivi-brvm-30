@@ -1,17 +1,10 @@
-import type { DividendStatus, StockData } from "@/lib/brvm/types";
-import { COUNTRIES_MAP } from "../constants/brvmData";
+import type { StockData } from "@/lib/brvm/types";
+import { COUNTRIES_MAP, DIVIDEND_STATUS_LABELS } from "../constants/brvmData";
 
 /** Byte order mark: lets Excel (French locale) read the file as UTF-8. */
 export const CSV_BOM = "﻿";
 const SEPARATOR = ";";
 const LINE_END = "\r\n";
-
-const STATUS_LABELS: Record<DividendStatus, string> = {
-  a_jour: "À jour",
-  en_attente: "En attente",
-  interrompu: "Interrompu",
-  aucun: "Aucun",
-};
 
 /** Columns of the export, in the order of the table. */
 const COLUMNS: { header: string; value: (stock: StockData) => string | number | null | undefined }[] = [
@@ -24,7 +17,7 @@ const COLUMNS: { header: string; value: (stock: StockData) => string | number | 
   { header: "Plus bas (FCFA)", value: (s) => s.low },
   { header: "Variation (%)", value: (s) => s.variation },
   { header: "Dernier dividende (FCFA)", value: (s) => s.latestDividend },
-  { header: "Statut dividende", value: (s) => (s.dividendStatus ? STATUS_LABELS[s.dividendStatus] : "") },
+  { header: "Statut dividende", value: (s) => (s.dividendStatus ? DIVIDEND_STATUS_LABELS[s.dividendStatus] : "") },
   { header: "Série (années)", value: (s) => s.streak },
   { header: "Dernière mise à jour", value: (s) => s.lastUpdated },
 ];

@@ -10,6 +10,9 @@ import { useStockFilters } from "./hooks/useStockFilters";
 import { useCompanyDescription } from "./hooks/useCompanyDescription";
 import { useBulletins } from "./hooks/useBulletins";
 import { downloadStocksCsv } from "./utils/csv";
+import { useComparison } from "./hooks/useComparison";
+import { ComparisonBar } from "./components/ComparisonBar";
+import { ComparisonPanel } from "./components/ComparisonPanel";
 
 // Components
 import { StatusBanner } from "./components/StatusBanner";
@@ -82,10 +85,23 @@ export default function App() {
   const selectStock = useCallback((stock: StockData) => setSelectedSymbol(stock.symbol), []);
   const closeStockDrawer = useCallback(() => setSelectedSymbol(null), []);
 
+  // Comparator (FEAT-11): selection in memory only, filled from the drawer.
+  const comparison = useComparison(filters.processedStocks);
+  const [isComparisonOpen, setIsComparisonOpen] = useState(false);
+  const toggleCompare = useCallback(
+    (symbol: string) => (comparison.isCompared(symbol) ? comparison.remove(symbol) : comparison.add(symbol)),
+    [comparison]
+  );
+  const openComparison = useCallback(() => {
+    setSelectedSymbol(null);
+    setIsComparisonOpen(true);
+  }, []);
+  const closeComparison = useCallback(() => setIsComparisonOpen(false), []);
+
   // ─── Render ──────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12 touch-manipulation">
+    <div className={`min-h-screen bg-paper text-ink font-sans antialiased touch-manipulation ${comparison.compared.length > 0 ? "pb-40" : "pb-12"}`}>
       {/* Toast notification */}
       <StatusBanner statusMsg={statusMsg} />
 
@@ -201,6 +217,23 @@ export default function App() {
         dividendUpdateMsg={selectedDividendUpdate?.message ?? null}
         onSyncDividends={syncStockDividends}
         lastYear={lastYear}
+        isCompared={selectedStock ? comparison.isCompared(selectedStock.symbol) : false}
+        isComparisonFull={comparison.isFull}
+        onToggleCompare={toggleCompare}
+      />
+
+      {/* Comparator (FEAT-11) */}
+      <ComparisonBar
+        compared={comparison.compared}
+        canCompare={comparison.canCompare}
+        onRemove={comparison.remove}
+        onClear={comparison.clear}
+        onOpen={openComparison}
+      />
+      <ComparisonPanel
+        isOpen={isComparisonOpen && comparison.canCompare}
+        compared={comparison.compared}
+        onClose={closeComparison}
       />
       
       {/* Vercel Web Analytics */}
