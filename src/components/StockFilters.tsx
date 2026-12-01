@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, X, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { Search, X, SlidersHorizontal, RotateCcw, Download } from "lucide-react";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import type { StockData } from "@/lib/brvm/types";
 
@@ -43,6 +43,10 @@ interface StockFiltersProps {
   stocksFilteredByOthers: StockData[];
   stocksForCountryCounts?: StockData[];
   applyPricePreset: (preset: string) => void;
+  /** Number of stocks currently displayed (filtered), exported by the CSV button. */
+  exportCount: number;
+  /** Exports the displayed stocks, filtered and sorted, as CSV (FEAT-11). */
+  onExportCsv: () => void;
 }
 
 export const StockFilters: React.FC<StockFiltersProps> = ({
@@ -62,7 +66,9 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
   setSelectedCountry,
   stocksFilteredByOthers,
   stocksForCountryCounts = stocksFilteredByOthers,
-  applyPricePreset
+  applyPricePreset,
+  exportCount,
+  onExportCsv
 }) => {
   const [isMobileModalOpen, setIsMobileModalOpen] = React.useState(false);
   const modalRef = React.useRef<HTMLDivElement>(null);
@@ -234,6 +240,19 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
             <span className="w-1.5 sm:w-2 h-1.5 sm:h-2 bg-emerald-400 border border-ink rounded-full" aria-hidden="true" />
             <span className="hidden sm:inline">Réguliers (D ≥ 3 ans)</span>
             <span className="sm:hidden">Réguliers</span>
+          </button>
+
+          {/* Export of the displayed (filtered and sorted) stocks */}
+          <button
+            type="button"
+            onClick={onExportCsv}
+            disabled={exportCount === 0}
+            aria-label={`Exporter en CSV les ${exportCount} titre${exportCount > 1 ? "s" : ""} affiché${exportCount > 1 ? "s" : ""}`}
+            className="h-9 sm:h-11 px-2.5 sm:px-3.5 border-2 border-ink bg-white text-ink hover:bg-slate-50 font-bold text-xs uppercase tracking-wider flex items-center space-x-1.5 sm:space-x-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+            id="btn-export-csv"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>CSV</span>
           </button>
         </div>
 

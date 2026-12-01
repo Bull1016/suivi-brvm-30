@@ -9,6 +9,7 @@ import { useStocks } from "./hooks/useStocks";
 import { useStockFilters } from "./hooks/useStockFilters";
 import { useCompanyDescription } from "./hooks/useCompanyDescription";
 import { useBulletins } from "./hooks/useBulletins";
+import { downloadStocksCsv } from "./utils/csv";
 
 // Components
 import { StatusBanner } from "./components/StatusBanner";
@@ -136,6 +137,8 @@ export default function App() {
               stocksFilteredByOthers={filters.stocksForSectorCounts}
               stocksForCountryCounts={filters.stocksForCountryCounts}
               applyPricePreset={filters.applyPricePreset}
+              exportCount={filters.filteredAndSortedStocks.length}
+              onExportCsv={() => downloadStocksCsv(filters.filteredAndSortedStocks)}
             />
 
             {/* Data table */}
