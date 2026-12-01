@@ -1,12 +1,18 @@
+/**
+ * Diagnostic: compares the sectors scraped from brvm.org with the sectors of
+ * data/brvm30-composition.json for every stock of the index.
+ * Usage: npm run check:sectors
+ */
 import { fetchBRVMSectors } from "../lib/brvm/scrape.js";
 import { DEFAULT_SYMBOL_SECTOR_MAP } from "../lib/brvm/constants.js";
 
-const symbols = ["BICB", "SIVC", "SEMC", "NEIC", "ORAC", "SAFC", "STAC", "STBC", "SCRC", "UNXC"];
-
 const map = await fetchBRVMSectors();
-for (const symbol of symbols) {
+let problems = 0;
+for (const [symbol, coded] of Object.entries(DEFAULT_SYMBOL_SECTOR_MAP)) {
   const scraped = map[symbol];
-  const coded = DEFAULT_SYMBOL_SECTOR_MAP[symbol];
   const status = !scraped ? "MISSING" : scraped === coded ? "OK" : "MISMATCH";
+  if (status !== "OK") problems++;
   console.log(`${symbol}\tcoded=${coded}\tscraped=${scraped ?? "-"}\t${status}`);
 }
+console.log(`\n${Object.keys(DEFAULT_SYMBOL_SECTOR_MAP).length - problems} OK, ${problems} à vérifier`);
+process.exitCode = problems ? 1 : 0;

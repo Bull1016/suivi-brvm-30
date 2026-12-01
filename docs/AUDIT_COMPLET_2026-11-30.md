@@ -579,9 +579,9 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
 - [x] Découper `brvm:state` en clés par titre (`brvm:meta` + `brvm:stock:<SYMB>`)
 - [x] Fonctionnalités du catalogue `agents/Claude/FEATURES.md` (export CSV, mode sombre, comparateur…) — ces trois-là livrées ; le reste du catalogue (FEAT-01 à FEAT-10, FEAT-12) a été mis hors périmètre
 
-### Encore ouvert hors feuille de route
-- B-02 : `metadata.json` et `scripts/*.js` sont toujours présents.
-- A-06 (suite) : montée majeure de `@vercel/node`, puis Vite 7/8 et Express 5.
+### Hors feuille de route
+- [x] B-02 : `metadata.json` et `scripts/*.js` supprimés ; `check-sectors.ts` couvre les 30 titres et devient `npm run check:sectors`.
+- [ ] A-06 (suite) : montée majeure de `@vercel/node`, puis Vite 7/8 et Express 5.
 
 ---
 
@@ -624,7 +624,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/brvm30/sync-d
 Depuis le Sprint 2 (M-02), ces routes existent aussi en local : remplacer `https://<domaine>` par `http://127.0.0.1:3000`.
 
 ### 12.4 Diagnostiquer un scraper cassé
-1. `npx tsx scripts/check-sectors.ts` pour les secteurs.
+1. `npm run check:sectors` pour les secteurs (compare les 30 titres de la composition).
 2. Pour les cotations, écrire un script court appelant `scrapeSikaQuotes()` et compter les titres appariés (référence au 30/11/2026 : 49 extraits, 30/30 appariés).
 3. Si Sika a changé ses colonnes, ajuster les index dans `scrapeSikaQuotes` **et** enregistrer la nouvelle page en fixture de test.
 

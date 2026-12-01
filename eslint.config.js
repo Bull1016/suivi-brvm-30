@@ -7,8 +7,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    // scripts/*.js are ad hoc diagnostics, not part of the application (audit B-02).
-    ignores: ["dist/**", "node_modules/**", "coverage/**", "scripts/*.js"],
+    ignores: ["dist/**", "node_modules/**", "coverage/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

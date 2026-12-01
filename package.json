@@ -13,7 +13,8 @@
     "test": "vitest run",
     "lint": "tsc --noEmit && eslint .",
     "lint:eslint": "eslint .",
-    "cache:purge": "tsx scripts/purge-cache.ts"
+    "cache:purge": "tsx scripts/purge-cache.ts",
+    "check:sectors": "tsx scripts/check-sectors.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
