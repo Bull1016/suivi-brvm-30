@@ -110,7 +110,9 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
   (sauf `.env.example`, qui ne contient que des valeurs factices).
 - **Deux jetons distincts, ne pas les mélanger** :
   - `CRON_SECRET` : uniquement pour les crons Vercel (`GET /api/brvm30/sync`, `/sync-dividends-cron`) ;
-  - `ADMIN_TOKEN` : confirmation d'une composition (page `/admin`, `POST /api/brvm30/confirm-composition`).
+  - `ADMIN_TOKEN` : confirmation d'une composition (page `/admin`, `POST /api/brvm30/confirm-composition`)
+    et saisie de l'analyse fondamentale (`POST /api/brvm30/fundamentals/:symbol`,
+    `POST /api/brvm30/corporate-actions`, `GET /api/brvm30/audit/:symbol`, rate limit `admin`).
   Comparaison à temps constant (`bearerMatches` dans `http.ts`) et rate limit `confirm` (5 / 15 min).
 - **Proxy « fail closed »** : `X-Forwarded-For` n'est fait confiance qu'avec `TRUST_PROXY` > 0
   **et** `REVERSE_PROXY=true`. Ne pas assouplir.

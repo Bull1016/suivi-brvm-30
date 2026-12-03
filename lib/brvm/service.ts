@@ -6,8 +6,12 @@ import {
   scrapeStockFundamentals,
 } from "./scrape.js";
 import { buildFundamentalsImport } from "./fundamentals/import.js";
+import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "./fundamentals/manual.js";
 import {
+  appendAuditEntries,
+  getAuditEntries,
   getCorporateActions,
+  saveCorporateActions,
   getDescription,
   getStockFundamentals,
   getDivCursor,
@@ -549,4 +553,102 @@ export async function stockFundamentals(symbol: string) {
     qualitative,
   };
   return { status: 200 as const, body };
+}
+
+/** Today's date in ISO format (UTC). */
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** 404 response for a symbol outside the composition. */
+const UNKNOWN_STOCK_RESPONSE = {
+  status: 404 as const,
+  body: { success: false, message: "Action non trouvée dans l'indice BRVM 30." },
+};
+
+/**
+ * Saves a manual entry for one period of a stock (plan phase 3, D11, D18): validated against
+ * the stock's grid, written under the stock lock, one journal entry per change.
+ */
+export async function saveManualFundamentals(symbol: string, body: unknown) {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+
+  const validation = validateManualPeriod(body, stock.sector, todayIso());
+  if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
+
+  try {
+    const outcome = await withStockLock(stock.symbol, async () => {
+      const now = new Date().toISOString();
+      const record = await getStockFundamentals(stock.symbol);
+      const applied = applyManualPeriod(record.financials ?? [], validation.value, stock.symbol, now);
+      if (!applied.ok) return applied;
+      if (applied.value.audit.length > 0) {
+        if (!(await saveStockFundamentals(stock.symbol, { financials: applied.value.financials }))) return null;
+        await appendAuditEntries(stock.symbol, applied.value.audit);
+      }
+      return applied;
+    });
+    if (outcome === null) return UNKNOWN_STOCK_RESPONSE;
+    if (!outcome.ok) return { status: 400 as const, body: { success: false, message: outcome.message } };
+    const changes = outcome.value.audit.length;
+    return {
+      status: 200 as const,
+      body: {
+        success: true,
+        message: changes === 0 ? "Aucune modification." : `${changes} modification(s) enregistrée(s).`,
+        period: outcome.value.period,
+      },
+    };
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
+}
+
+/** Adds or removes a corporate action (D12), under the state lock, and journals it on the stock. */
+export async function updateCorporateActions(body: unknown) {
+  const symbols = (await getState()).stocks.map((s) => s.symbol);
+  const validation = validateCorporateActionRequest(body, symbols);
+  if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
+  const request = validation.value;
+  const symbol = request.kind === "add" ? request.action.symbol : request.symbol;
+  const date = request.kind === "add" ? request.action.date : request.date;
+
+  try {
+    return await withStateLock("maintenance", async () => {
+      const actions = await getCorporateActions();
+      const index = actions.findIndex((a) => a.symbol === symbol && a.date === date);
+      const now = new Date().toISOString();
+      if (request.kind === "add") {
+        if (index >= 0) {
+          return { status: 409 as const, body: { success: false, message: "Une opération existe déjà à cette date pour ce titre." } };
+        }
+        const next = [...actions, request.action];
+        await saveCorporateActions(next);
+        await appendAuditEntries(symbol, [{ at: now, symbol, path: `corporateActions.${date}`, before: null, after: request.action }]);
+        return { status: 200 as const, body: { success: true, message: "Opération enregistrée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
+      }
+      if (index < 0) return { status: 404 as const, body: { success: false, message: "Aucune opération à cette date pour ce titre." } };
+      const removed = actions[index];
+      const next = actions.filter((_, i) => i !== index);
+      await saveCorporateActions(next);
+      await appendAuditEntries(symbol, [{ at: now, symbol, path: `corporateActions.${date}`, before: removed, after: null }]);
+      return { status: 200 as const, body: { success: true, message: "Opération supprimée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
+    });
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
+}
+
+/** Returns the latest admin journal entries of a stock (D18), newest first. */
+export async function stockAuditLog(symbol: string, limitText = "") {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const limit = Number.parseInt(limitText, 10);
+  const entries = await getAuditEntries(stock.symbol, Number.isFinite(limit) && limit > 0 ? limit : 100);
+  return { status: 200 as const, body: { success: true, symbol: stock.symbol, entries } };
 }

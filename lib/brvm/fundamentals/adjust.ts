@@ -104,5 +104,5 @@ export function adjustFinancialPeriod(
     perShare[key] = roundCents(value / factor);
     applied = true;
   }
-  return { ...period, perShare, perShareAdjustment: applied ? factor : 1 };
+  return { ...period, perShare, perShareAdjustment: applied ? factor : 1, storedPerShare: { ...period.perShare } };
 }

@@ -6,8 +6,11 @@ import {
   listStocks,
   syncDividendsBatch,
   syncDividendsForSymbol,
+  saveManualFundamentals,
+  stockAuditLog,
   stockFundamentals,
   syncQuotations,
+  updateCorporateActions,
 } from "./service.js";
 import type { RateLimitProfile } from "./http.js";
 
@@ -54,6 +57,9 @@ export type RouteDefinition = {
   readsBody?: boolean;
   handle: (ctx: RouteContext) => Promise<RouteResult>;
 };
+
+/** Rate limit of the operator routes; failed token attempts are counted too. */
+const ADMIN_RATE_LIMIT: RouteRateLimit = { profile: "admin", message: "Trop de requêtes. Réessayez dans quelques minutes." };
 
 /** Returns a 400 response for a missing required parameter. */
 function missingParam(message: string): RouteResult {
@@ -135,6 +141,35 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Impossible de charger l'analyse fondamentale.",
     handle: async ({ params }) =>
       params.symbol ? stockFundamentals(params.symbol) : missingParam("Symbole manquant."),
+  },
+  {
+    // Operator manual entry (plan phase 3): ADMIN_TOKEN, rate limited before the token check.
+    method: "POST",
+    path: "/api/brvm30/fundamentals/:symbol",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Erreur lors de l'enregistrement de la saisie.",
+    readsBody: true,
+    handle: async ({ params, body }) =>
+      params.symbol ? saveManualFundamentals(params.symbol, body) : missingParam("Symbole manquant."),
+  },
+  {
+    method: "POST",
+    path: "/api/brvm30/corporate-actions",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Erreur lors de l'enregistrement de l'opération sur titres.",
+    readsBody: true,
+    handle: ({ body }) => updateCorporateActions(body),
+  },
+  {
+    method: "GET",
+    path: "/api/brvm30/audit/:symbol",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Impossible de charger le journal.",
+    handle: async ({ params, query }) =>
+      params.symbol ? stockAuditLog(params.symbol, query.limit ?? "") : missingParam("Symbole manquant."),
   },
   {
     method: "GET",

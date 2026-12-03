@@ -391,15 +391,25 @@ async function writeRecordFields(fields: { symbol: string; record: StockRecord }
   }
 }
 
-/** Deletes the records of stocks that left the composition. */
-async function deleteRecords(symbols: string[]): Promise<void> {
-  if (symbols.length === 0) return;
+/**
+ * Retires the record of a stock that left the composition: market data and dividends are
+ * deleted, while fundamental fields (manual entries, plan phase 3) are kept so that they
+ * are found again if the stock re-enters the index. Caller holds the stock lock.
+ */
+async function retireRecord(symbol: string): Promise<void> {
+  const record = (await readRecords([symbol])).get(symbol);
+  const kept: StockRecord = {};
+  for (const field of FUNDAMENTAL_FIELDS) {
+    if (record?.[field] !== undefined) (kept as Record<string, unknown>)[field] = record[field];
+  }
   const redis = getRedis();
   if (redis) {
-    await redis.del(...symbols.map(stockKey));
+    await redis.del(stockKey(symbol));
+    if (Object.keys(kept).length > 0) await redis.hset(stockKey(symbol), kept as Record<string, unknown>);
     return;
   }
-  for (const symbol of symbols) memoryRecords.delete(symbol);
+  if (Object.keys(kept).length > 0) memoryRecords.set(symbol, structuredClone(kept));
+  else memoryRecords.delete(symbol);
 }
 
 /** Splits a state into its metadata (composition list + control fields). */
@@ -576,7 +586,7 @@ export async function saveState(state: BrvmState): Promise<void> {
     // Delete under the stock lock: a dividend write in flight finishes first, and any later
     // one sees the new composition and skips (saveStockDividends), so no key is recreated.
     try {
-      await withStockLock(symbol, () => deleteRecords([symbol]));
+      await withStockLock(symbol, () => retireRecord(symbol));
     } catch (error) {
       if (!(error instanceof StateLockBusyError)) throw error;
       // The composition is already saved: an orphan record is ignored on read.

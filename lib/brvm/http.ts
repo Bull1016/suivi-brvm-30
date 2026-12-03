@@ -41,6 +41,8 @@ export const RATE_LIMIT_PROFILES = {
   boc: { maxRequests: 10, windowMs: 60_000, window: "1 m" },
   /** Operator composition confirmation, against token guessing. */
   confirm: { maxRequests: 5, windowMs: 15 * 60_000, window: "15 m" },
+  /** Operator entry of fundamentals, corporate actions and journal (plan phase 3), counted before the token check. */
+  admin: { maxRequests: 60, windowMs: 15 * 60_000, window: "15 m" },
 } as const satisfies Record<string, RateLimitConfig>;
 
 export type RateLimitProfile = keyof typeof RATE_LIMIT_PROFILES;

@@ -297,6 +297,8 @@ export interface StockFundamentalsRecord {
 export interface ServedFinancialPeriod extends FinancialPeriod {
   /** Divisor applied to the manual per-share amounts (1 when none). */
   perShareAdjustment: number;
+  /** Per-share amounts as stored (manual ones on the share base of the period), for /admin. */
+  storedPerShare: PerShareAmounts;
 }
 
 /** Dividend event as served: raw amount kept, net amount on the current share base. */

@@ -111,7 +111,18 @@ REVERSE_PROXY=false
 
 Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.0.0.0` pour un accès conteneur/VM. `TRUST_PROXY` est désactivé par défaut. Ne le régler sur le nombre exact de sauts de proxy de confiance (par exemple `1`) avec `REVERSE_PROXY=true` que derrière un proxy qui nettoie `X-Forwarded-For`, avec accès direct à Express bloqué. Sans cette confirmation, la confiance proxy reste désactivée ; un simple avertissement ne suffit pas.
 
-`CRON_SECRET` ne protège que les routes cron. `ADMIN_TOKEN` est le jeton opérateur qui confirme une nouvelle composition ; sans lui, toute confirmation est refusée.
+`CRON_SECRET` ne protège que les routes cron. `ADMIN_TOKEN` est le jeton opérateur qui confirme une nouvelle composition et saisit les données d'analyse fondamentale ; sans lui, toute confirmation ou saisie est refusée.
+
+### 2.0 Analyse fondamentale (saisie opérateur)
+
+Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données sont servies par `GET /api/brvm30/fundamentals/<SYMB>`. La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
+
+- de saisir les comptes par période (exercices et intermédiaires, montants en millions de FCFA), avec un formulaire propre à la grille sectorielle du titre ; une valeur saisie n'est jamais écrasée par l'import Sika, et un écart de plus de 1 % est signalé ;
+- d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ;
+- de vérifier les détachements de dividende dont le montant n'a pas pu être rapproché ;
+- de consulter le journal des saisies du titre.
+
+Détails : `docs/PLAN_ANALYSE_FONDAMENTALE.md`.
 
 > La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production. Le seed de secours (`DEFAULT_BRVM_30_STOCKS`) est dérivé automatiquement de `data/brvm30-composition.json` : aucun prix ni dividende n'est écrit en dur dans le code.
 

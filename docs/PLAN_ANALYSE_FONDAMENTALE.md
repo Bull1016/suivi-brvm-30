@@ -204,7 +204,7 @@ Pas de seed dans `data/` : un titre sans donnée affiche « non renseigné ».
 4. [x] `GET /api/brvm30/fundamentals/:symbol` (`routes.ts` + `api/brvm30/fundamentals/[symbol].ts`) : profil de marché, capitalisation (cours × titres, MFCFA), périodes et événements ajustés, opérations du titre, qualitatif validé uniquement.
 5. [x] Tests (`tests/fundamentals.test.ts`) : titre vide (`pending`), titre complet, ajustement SNTS (1 740 → 174), mode mémoire et Redis simulé.
 
-Point d'attention (pour la phase 3) : `saveState` supprime toute la clé `brvm:stock:<SYMB>` d'un titre qui sort de l'indice, saisies manuelles comprises. À revoir avant que les saisies ne commencent (conserver les champs fondamentaux, ou les archiver).
+Point d'attention (traité en phase 3) : `saveState` supprimait toute la clé `brvm:stock:<SYMB>` d'un titre sortant, saisies comprises ; les champs fondamentaux sont désormais conservés.
 
 ### Phase 2 — Import Sika dans le lot dividendes (2 j) — faite le 03/12/2026
 1. [x] Parseurs dans `scrape.ts`, lecture **par libellé** et nombres français : `parseCompanyPage`, `parseQuoteProfile` (ligne « 1 an » et bêta de la page cotation déjà téléchargée), `parseHistoryPage`, `parseEventsPage` (détachements seulement : date ex-dividende, date de paiement, montant).
@@ -216,14 +216,16 @@ Point d'attention (pour la phase 3) : `saveState` supprime toute la clé `brvm:s
 
 Base des événements (D20) : chaque détachement est comparé au dividende net (base actuelle) de l'exercice précédent de la page cotation. Égal → `net` ; égal une fois l'IRVM retenu → `gross` (SPHC 2026 : 489) ; sinon `net` supposé et `basisUnverified: true`, à traiter dans `/admin`. Sans opération sur titres saisie, tous les événements SNTS sont signalés ; avec l'attribution gratuite BOAB, les détachements 2022 et 2023 restent signalés (§10.4).
 
-### Phase 3 — Saisie manuelle dans `/admin` (3 j)
-1. Sélecteur de titre, puis formulaire par période (5 exercices + intermédiaires), généré à partir de la grille ; valeurs Sika affichées avec leur source et l'écart éventuel.
-2. Champs : période, périmètre, URL du document source, montants en MFCFA.
-3. Écran des opérations sur titres (ajout, suppression).
-4. Validation serveur : nombres finis, bilan équilibré (tolérance 1 %), période close.
-5. `POST /api/brvm30/fundamentals/:symbol` et `POST /api/brvm30/corporate-actions` (`auth: "admin"`, rate limit dédié) ; chaque écriture ajoute une entrée au journal.
-6. Consultation du journal par titre.
-7. Tests : refus sans jeton, bilan déséquilibré, écriture puis relecture, journal.
+### Phase 3 — Saisie manuelle dans `/admin` (3 j) — faite le 03/12/2026
+1. [x] Sélecteur de titre, puis formulaire par période (exercices + intermédiaires, nouvelle période possible), généré à partir de la grille (`lib/brvm/fundamentals/grids.ts`, table unique partagée serveur/front) ; valeurs Sika affichées avec leur source (« Sika » / « Saisie ») et l'écart éventuel. Seuls les champs modifiés sont envoyés ; un champ vidé efface la saisie (l'import Sika peut alors le remplir). Les montants par action se saisissent sur la base de l'époque (ajustés à la lecture).
+2. [x] Champs : période, périmètre (obligatoire : consolidés ou sociaux), URL https du document source, montants (MFCFA ; FCFA par action ; % et nombres pour quelques indicateurs propres).
+3. [x] Écran des opérations sur titres (ajout, suppression) + liste des détachements à vérifier (`basisUnverified`).
+4. [x] Validation serveur (`lib/brvm/fundamentals/manual.ts`) : nombres finis, champs de la grille uniquement, bilan équilibré (total actif / total passif capitaux propres compris, tolérance 1 %), période close.
+5. [x] `POST /api/brvm30/fundamentals/:symbol` et `POST /api/brvm30/corporate-actions` (`auth: "admin"`, profil de rate limit `admin` : 60 / 15 min, compté avant le contrôle du jeton) ; chaque modification ajoute une entrée au journal (une confirmation d'une valeur Sika est journalisée en `<champ>#source`).
+6. [x] Consultation du journal par titre : `GET /api/brvm30/audit/:symbol` (jeton requis).
+7. [x] Tests (`tests/fundamentals-admin.test.ts`, `tests/admin-fundamentals.test.tsx`) : refus sans jeton, bilan déséquilibré, écriture puis relecture ajustée, journal, opérations sur titres, formulaire.
+
+Point d'attention de la phase 1 traité : un titre qui sort de l'indice perd ses données de marché, mais ses champs fondamentaux (saisies comprises) sont conservés et retrouvés s'il revient.
 
 ### Phase 4 — Ratios et historique (1,5 j)
 1. `lib/brvm/fundamentals/ratios.ts`, fonctions pures partagées serveur/front : marges, ROE, ROA, endettement, liquidité, BPA, PER, P/B, FCF, rendement, payout, bénéfices non distribués, croissances et TCAM 5 ans, ratios propres à chaque grille (§3).
