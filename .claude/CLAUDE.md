@@ -128,7 +128,9 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
 ## 6. Données et persistance
 
 - Redis : `brvm:meta` (composition, version, `lastSync`, contrôle de composition) +
-  une clé par titre `brvm:stock:<SYMB>` ; verrous par `SET NX EX` avec jeton ; caches IA à TTL (30 j),
+  une clé par titre `brvm:stock:<SYMB>` (champs `quote`, `dividends`, et pour l'analyse fondamentale
+  `market`, `financials`, `dividendEvents`, `qualitative`) + `brvm:corporate-actions` et le journal
+  `brvm:audit:<SYMB>` (voir `docs/PLAN_ANALYSE_FONDAMENTALE.md` §4.2) ; verrous par `SET NX EX` avec jeton ; caches IA à TTL (30 j),
   liste des BOC 1 h. Toute écriture d'état passe par les fonctions de `store.ts` (jamais de
   lecture-modification-écriture ad hoc).
 - `data/**` est embarqué dans les fonctions Vercel (`includeFiles` de `vercel.json`) : garder ces

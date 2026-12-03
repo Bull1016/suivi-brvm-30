@@ -6,6 +6,7 @@ import {
   listStocks,
   syncDividendsBatch,
   syncDividendsForSymbol,
+  stockFundamentals,
   syncQuotations,
 } from "./service.js";
 import type { RateLimitProfile } from "./http.js";
@@ -126,6 +127,14 @@ export const ROUTES: readonly RouteDefinition[] = [
       params.symbol && params.country
         ? companyDescription(params.symbol, params.country, ip)
         : missingParam("Symbole ou pays manquant."),
+  },
+  {
+    method: "GET",
+    path: "/api/brvm30/fundamentals/:symbol",
+    cacheControl: "s-maxage=60, stale-while-revalidate=30",
+    errorMessage: "Impossible de charger l'analyse fondamentale.",
+    handle: async ({ params }) =>
+      params.symbol ? stockFundamentals(params.symbol) : missingParam("Symbole manquant."),
   },
   {
     method: "GET",

@@ -3,9 +3,13 @@ import {
   mergeScrapedQuotes,
   scrapeSikaQuotes,
   scrapeStockDividends,
+  scrapeStockFundamentals,
 } from "./scrape.js";
+import { buildFundamentalsImport } from "./fundamentals/import.js";
 import {
+  getCorporateActions,
   getDescription,
+  getStockFundamentals,
   getDivCursor,
   getSectorMap,
   getState,
@@ -14,6 +18,7 @@ import {
   saveSectorMap,
   saveState,
   saveStockDividends,
+  saveStockFundamentals,
   setDivCursor,
   StateLockBusyError,
   withStateLock,
@@ -28,7 +33,8 @@ import { scrapeOfficialBulletins, validateBulletinUrlForDateCode } from "./bulle
 import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
 import { BusinessError, internalError } from "./errors.js";
-import type { StockData } from "./types.js";
+import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
+import type { DividendHistory, FundamentalsResponse, PeriodKind, StockData } from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
 function brvm30Url() {
@@ -180,9 +186,10 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   }
 
   let dividends;
+  const quotePage: { html?: string } = {};
   try {
     // Scraping happens outside the lock: only the write below is serialized.
-    dividends = await scrapeStockDividends(stock.symbol, stock.country);
+    dividends = await scrapeStockDividends(stock.symbol, stock.country, quotePage);
   } catch (error) {
     if (error instanceof BusinessError) {
       return {
@@ -196,9 +203,8 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   try {
     // Only this stock's dividend field is written: market data and other stocks are untouched.
     // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
-    const saved = await withStockLock(stock.symbol, () =>
-      saveStockDividends(stock.symbol, dividends, new Date().toISOString())
-    );
+    const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, { quoteHtml: quotePage.html });
+    const saved = await saveDividendsAndFundamentals(stock, dividends, scraped);
     if (!saved) {
       // The stock left the composition while its history was being scraped.
       return {
@@ -236,6 +242,39 @@ export const DIVIDEND_BATCH_SIZE = 5;
  * the 60 s function limit.
  */
 export const DIVIDEND_BATCH_BUDGET_MS = 40_000;
+/**
+ * The fundamental pages of a stock (3 more requests, plan phase 2) are only downloaded while
+ * each one can finish before this time, leaving room to save and answer within 60 s.
+ */
+export const DIVIDEND_BATCH_HARD_LIMIT_MS = 55_000;
+
+/**
+ * Saves a stock's dividend history and the fundamentals imported from Sika, under the
+ * stock lock, from a fresh read of its record (D11 merge). A fundamentals failure is
+ * logged and never blocks the dividends. Returns false when the stock left the composition.
+ */
+async function saveDividendsAndFundamentals(
+  stock: StockData,
+  dividends: DividendHistory[],
+  scraped: Awaited<ReturnType<typeof scrapeStockFundamentals>>
+): Promise<boolean> {
+  const actions = await getCorporateActions();
+  return withStockLock(stock.symbol, async () => {
+    const now = new Date().toISOString();
+    if (!(await saveStockDividends(stock.symbol, dividends, now))) return false;
+    try {
+      const record = await getStockFundamentals(stock.symbol);
+      const { update, rejected } = buildFundamentalsImport(record, scraped, stock, dividends, actions, now);
+      for (const message of [...scraped.errors, ...rejected]) {
+        console.warn(`Fundamentals import ${stock.symbol}: ${message}`);
+      }
+      await saveStockFundamentals(stock.symbol, update);
+    } catch (error) {
+      console.error(`Fundamentals import failed for ${stock.symbol}:`, error);
+    }
+    return true;
+  });
+}
 
 /** One stock of a dividend batch; `cursorAfter` is set for stocks taken from the cursor sequence. */
 export type DividendBatchItem = { stock: StockData; cursorAfter?: number };
@@ -289,10 +328,13 @@ export async function syncDividendsBatch(
     }
     if (cursorAfter !== undefined) nextCursor = cursorAfter;
     try {
-      const dividends = await scrapeStockDividends(stock.symbol, stock.country);
-      const saved = await withStockLock(stock.symbol, () =>
-        saveStockDividends(stock.symbol, dividends, new Date().toISOString())
-      );
+      const quotePage: { html?: string } = {};
+      const dividends = await scrapeStockDividends(stock.symbol, stock.country, quotePage);
+      const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, {
+        quoteHtml: quotePage.html,
+        deadline: startedAt + DIVIDEND_BATCH_HARD_LIMIT_MS,
+      });
+      const saved = await saveDividendsAndFundamentals(stock, dividends, scraped);
       if (saved) updated.push(stock.symbol);
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
@@ -455,4 +497,56 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
       sources: result.sources,
     },
   };
+}
+
+/** Display order of the periods of one year, annual accounts first. */
+const PERIOD_ORDER: Record<PeriodKind, number> = { FY: 0, "9M": 1, Q3: 2, H1: 3, Q1: 4 };
+
+/**
+ * Returns the fundamental analysis data of one stock (plan phase 1): market profile,
+ * financial periods and dividend events on the current share base (D12, net amounts D20),
+ * corporate actions and the validated qualitative profile only (D8).
+ */
+export async function stockFundamentals(symbol: string) {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) {
+    return {
+      status: 404 as const,
+      body: { success: false, message: "Action non trouvée dans l'indice BRVM 30." },
+    };
+  }
+
+  const [record, allActions] = await Promise.all([getStockFundamentals(stock.symbol), getCorporateActions()]);
+  const actions = allActions.filter((a) => a.symbol === stock.symbol).sort((a, b) => a.date.localeCompare(b.date));
+
+  const financials = (record.financials ?? [])
+    .map((period) => adjustFinancialPeriod(period, stock.symbol, actions))
+    .sort((a, b) => b.year - a.year || PERIOD_ORDER[a.period] - PERIOD_ORDER[b.period]);
+  const dividendEvents = (record.dividendEvents ?? [])
+    .map((event) => adjustDividendEvent(event, stock.symbol, stock.country, actions))
+    .sort((a, b) => b.exDate.localeCompare(a.exDate));
+  const market = record.market ?? null;
+  const qualitative = record.qualitative?.status === "validated" ? record.qualitative : null;
+  const shares = market?.sharesOutstanding ?? null;
+
+  const body: FundamentalsResponse = {
+    success: true,
+    symbol: stock.symbol,
+    name: stock.name,
+    country: stock.country,
+    grid: stock.sector,
+    status: market || financials.length > 0 || dividendEvents.length > 0 || qualitative ? "available" : "pending",
+    currentPrice: stock.currentPrice,
+    marketCap:
+      stock.currentPrice !== null && shares !== null
+        ? Math.round((stock.currentPrice * shares) / 1_000_000)
+        : null,
+    market,
+    financials,
+    dividendEvents,
+    corporateActions: actions,
+    qualitative,
+  };
+  return { status: 200 as const, body };
 }
