@@ -36,13 +36,14 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/composition-watch.ts` | Veille de composition (jamais d'activation automatique) |
 | `lib/brvm/gemini.ts` | Appels Google Gemini (`@google/genai`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
+| `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score) |
 | `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
-| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` |
+| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/action/<SYMB>` |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |
 | `data/stocks_cache.json` | État de départ (seed) |
 | `tests/` | Vitest ; `tests/fixtures/` = pages HTML réelles réduites |
-| `docs/` | Audit, plans de sprint, avis officiels archivés (PDF) |
+| `docs/` | Audit, plans de sprint, avis officiels archivés (PDF), `PLAN_ANALYSE_FONDAMENTALE.md` (décisions D1–D20) |
 
 Stack : Node ≥ 20.18.1 (CI en Node 22), TypeScript 5.8 strict, Vite 6, React 19, Express 4,
 Upstash Redis, Vitest 5 + Testing Library + jsdom, ESLint 9 (typescript-eslint + react-hooks).
@@ -110,7 +111,10 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
   (sauf `.env.example`, qui ne contient que des valeurs factices).
 - **Deux jetons distincts, ne pas les mélanger** :
   - `CRON_SECRET` : uniquement pour les crons Vercel (`GET /api/brvm30/sync`, `/sync-dividends-cron`) ;
-  - `ADMIN_TOKEN` : confirmation d'une composition (page `/admin`, `POST /api/brvm30/confirm-composition`).
+  - `ADMIN_TOKEN` : confirmation d'une composition (page `/admin`, `POST /api/brvm30/confirm-composition`)
+    et saisie de l'analyse fondamentale (`POST /api/brvm30/fundamentals/:symbol`,
+    `POST /api/brvm30/corporate-actions`, `GET /api/brvm30/audit/:symbol`,
+    `GET|POST /api/brvm30/qualitative/:symbol`, rate limit `admin` ; génération IA : profil `qualitative`).
   Comparaison à temps constant (`bearerMatches` dans `http.ts`) et rate limit `confirm` (5 / 15 min).
 - **Proxy « fail closed »** : `X-Forwarded-For` n'est fait confiance qu'avec `TRUST_PROXY` > 0
   **et** `REVERSE_PROXY=true`. Ne pas assouplir.
@@ -128,9 +132,23 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
 ## 6. Données et persistance
 
 - Redis : `brvm:meta` (composition, version, `lastSync`, contrôle de composition) +
-  une clé par titre `brvm:stock:<SYMB>` ; verrous par `SET NX EX` avec jeton ; caches IA à TTL (30 j),
+  une clé par titre `brvm:stock:<SYMB>` (champs `quote`, `dividends`, et pour l'analyse fondamentale
+  `market`, `financials`, `dividendEvents`, `qualitative`) + `brvm:corporate-actions` et le journal
+  `brvm:audit:<SYMB>` (voir `docs/PLAN_ANALYSE_FONDAMENTALE.md` §4.2) ; verrous par `SET NX EX` avec jeton ; caches IA à TTL (30 j),
   liste des BOC 1 h. Toute écriture d'état passe par les fonctions de `store.ts` (jamais de
   lecture-modification-écriture ad hoc).
+- **Analyse fondamentale** (détail : `docs/PLAN_ANALYSE_FONDAMENTALE.md`) :
+  - montants en **millions de FCFA**, montants par action en FCFA ; dividendes en **net** (D20) ;
+  - **la saisie manuelle fait foi** (D11) : l'import Sika n'écrase jamais un champ `manual` ; un écart
+    de plus de 1 % est gardé dans `discrepancies` et montré dans `/admin` ;
+  - **opérations sur titres** (D12, `brvm:corporate-actions`) appliquées **à la lecture** aux montants
+    par action saisis et aux événements Sika ; les pages Société et cotation de Sika sont déjà sur la
+    base actuelle et ne sont jamais réajustées (pas plus que `StockData.dividends`) ;
+  - ratios, historique, complétude et valorisation sont **recalculés à chaque lecture**, jamais stockés ;
+    une donnée manquante donne `null` avec la liste des champs, jamais 0 ;
+  - chaque écriture d'opérateur ajoute une entrée au journal `brvm:audit:<SYMB>` (500 entrées) ;
+  - le profil qualitatif IA n'est servi qu'une fois **validé** dans `/admin` (D8) ;
+  - un titre qui sort de l'indice perd `quote` et `dividends` mais garde ses champs fondamentaux.
 - `data/**` est embarqué dans les fonctions Vercel (`includeFiles` de `vercel.json`) : garder ces
   fichiers petits. Ne pas committer de dumps Redis, d'exports ou de gros PDF hors `docs/`.
 - **Changer la composition de l'indice** : suivre la procédure du `README` / audit §12.2.
@@ -172,6 +190,15 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
   réécrire à la lecture.
 - **Caches IA** : une analyse ou description erronée reste servie jusqu'à expiration ; la purger avec
   `npm run cache:purge`.
+- **Sika mélange brut et net** selon la page et le titre (SPHC : 489 brut sur la page Événements,
+  430,32 net ailleurs) : la base d'un détachement est déduite par rapprochement avec la page cotation ;
+  un montant non rapproché est marqué `basisUnverified` (« à vérifier » dans `/admin`). Seul le taux
+  d'IRVM de la Côte d'Ivoire (12 %) est connu (`DIVIDEND_TAX_RATES`) : n'en ajouter qu'avec une preuve.
+- **Les pages fondamentales Sika sont lues par libellé**, pas par position (`parseCompanyPage`,
+  `parseQuoteProfile`, `parseHistoryPage`, `parseEventsPage`) ; un bloc incohérent (BNPA ≠ RN / titres,
+  années non consécutives, cours hors de la fourchette 1 an) est rejeté seul et journalisé.
+- **Seed et split SNTS** : `data/stocks_cache.json` porte un cours SNTS d'avant le fractionnement ;
+  en local sans synchro des cours, capitalisation et PER de SNTS sont faux d'un facteur 10.
 - **Vulnérabilités restantes** via `@vercel/node` (montée majeure requise) : l'étape `npm audit`
   de la CI est volontairement non bloquante.
 - `GEMINI_MODEL` vaut `gemini-3.6-flash` par défaut ; vérifier les options (`googleSearch`,

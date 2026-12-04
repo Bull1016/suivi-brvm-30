@@ -3,9 +3,22 @@ import {
   mergeScrapedQuotes,
   scrapeSikaQuotes,
   scrapeStockDividends,
+  scrapeStockFundamentals,
 } from "./scrape.js";
+import { buildFundamentalsImport } from "./fundamentals/import.js";
+import { analyzeFundamentals } from "./fundamentals/ratios.js";
+import { buildFundamentalSnapshot, normalizeSnapshots, type FundamentalSnapshot } from "./fundamentals/snapshot.js";
+import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "./fundamentals/manual.js";
 import {
+  deletePendingQualitative,
+  getPendingQualitative,
+  savePendingQualitative,
+  appendAuditEntries,
+  getAuditEntries,
+  getCorporateActions,
+  saveCorporateActions,
   getDescription,
+  getStockFundamentals,
   getDivCursor,
   getSectorMap,
   getState,
@@ -14,12 +27,14 @@ import {
   saveSectorMap,
   saveState,
   saveStockDividends,
+  saveStockFundamentals,
   setDivCursor,
   StateLockBusyError,
   withStateLock,
   withStockLock,
 } from "./store.js";
-import { generateCompanyDescription, analyzeBulletinWithGemini } from "./gemini.js";
+import { generateCompanyDescription, analyzeBulletinWithGemini, generateQualitativeProfile } from "./gemini.js";
+import { keptSources, qualitativeAudit, sanitizeQualitativeContent, hasQualitativeContent } from "./fundamentals/qualitative.js";
 import {
   checkCompositionUpdate,
   confirmCompositionUpdate,
@@ -28,7 +43,8 @@ import { scrapeOfficialBulletins, validateBulletinUrlForDateCode } from "./bulle
 import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
 import { BusinessError, internalError } from "./errors.js";
-import type { StockData } from "./types.js";
+import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
+import type { DividendHistory, FundamentalsResponse, PeriodKind, QualitativeProfile, StockData } from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
 function brvm30Url() {
@@ -180,9 +196,12 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   }
 
   let dividends;
+  const quotePage: { html?: string } = {};
+  // Same bound as the batch: the fundamental pages are skipped when they cannot finish in time.
+  const startedAt = Date.now();
   try {
     // Scraping happens outside the lock: only the write below is serialized.
-    dividends = await scrapeStockDividends(stock.symbol, stock.country);
+    dividends = await scrapeStockDividends(stock.symbol, stock.country, quotePage);
   } catch (error) {
     if (error instanceof BusinessError) {
       return {
@@ -196,9 +215,11 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   try {
     // Only this stock's dividend field is written: market data and other stocks are untouched.
     // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
-    const saved = await withStockLock(stock.symbol, () =>
-      saveStockDividends(stock.symbol, dividends, new Date().toISOString())
-    );
+    const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, {
+      quoteHtml: quotePage.html,
+      deadline: startedAt + DIVIDEND_BATCH_HARD_LIMIT_MS,
+    });
+    const saved = await saveDividendsAndFundamentals(stock, dividends, scraped);
     if (!saved) {
       // The stock left the composition while its history was being scraped.
       return {
@@ -236,6 +257,39 @@ export const DIVIDEND_BATCH_SIZE = 5;
  * the 60 s function limit.
  */
 export const DIVIDEND_BATCH_BUDGET_MS = 40_000;
+/**
+ * The fundamental pages of a stock (3 more requests, plan phase 2) are only downloaded while
+ * each one can finish before this time, leaving room to save and answer within 60 s.
+ */
+export const DIVIDEND_BATCH_HARD_LIMIT_MS = 55_000;
+
+/**
+ * Saves a stock's dividend history and the fundamentals imported from Sika, under the
+ * stock lock, from a fresh read of its record (D11 merge). A fundamentals failure is
+ * logged and never blocks the dividends. Returns false when the stock left the composition.
+ */
+async function saveDividendsAndFundamentals(
+  stock: StockData,
+  dividends: DividendHistory[],
+  scraped: Awaited<ReturnType<typeof scrapeStockFundamentals>>
+): Promise<boolean> {
+  return withStockLock(stock.symbol, async () => {
+    const now = new Date().toISOString();
+    if (!(await saveStockDividends(stock.symbol, dividends, now))) return false;
+    try {
+      const actions = await getCorporateActions();
+      const record = await getStockFundamentals(stock.symbol);
+      const { update, rejected } = buildFundamentalsImport(record, scraped, stock, dividends, actions, now);
+      for (const message of [...scraped.errors, ...rejected]) {
+        console.warn(`Fundamentals import ${stock.symbol}: ${message}`);
+      }
+      await saveStockFundamentals(stock.symbol, update);
+    } catch (error) {
+      console.error(`Fundamentals import failed for ${stock.symbol}:`, error);
+    }
+    return true;
+  });
+}
 
 /** One stock of a dividend batch; `cursorAfter` is set for stocks taken from the cursor sequence. */
 export type DividendBatchItem = { stock: StockData; cursorAfter?: number };
@@ -289,10 +343,13 @@ export async function syncDividendsBatch(
     }
     if (cursorAfter !== undefined) nextCursor = cursorAfter;
     try {
-      const dividends = await scrapeStockDividends(stock.symbol, stock.country);
-      const saved = await withStockLock(stock.symbol, () =>
-        saveStockDividends(stock.symbol, dividends, new Date().toISOString())
-      );
+      const quotePage: { html?: string } = {};
+      const dividends = await scrapeStockDividends(stock.symbol, stock.country, quotePage);
+      const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, {
+        quoteHtml: quotePage.html,
+        deadline: startedAt + DIVIDEND_BATCH_HARD_LIMIT_MS,
+      });
+      const saved = await saveDividendsAndFundamentals(stock, dividends, scraped);
       if (saved) updated.push(stock.symbol);
     } catch (error) {
       console.error(`Dividend batch sync failed for ${stock.symbol}:`, error);
@@ -455,4 +512,269 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
       sources: result.sources,
     },
   };
+}
+
+/** Display order of the periods of one year, annual accounts first. */
+const PERIOD_ORDER: Record<PeriodKind, number> = { FY: 0, "9M": 1, Q3: 2, H1: 3, Q1: 4 };
+
+/**
+ * Returns the fundamental analysis data of one stock (plan phase 1): market profile,
+ * financial periods and dividend events on the current share base (D12, net amounts D20),
+ * corporate actions and the validated qualitative profile only (D8).
+ */
+export async function stockFundamentals(symbol: string) {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) {
+    return {
+      status: 404 as const,
+      body: { success: false, message: "Action non trouvée dans l'indice BRVM 30." },
+    };
+  }
+
+  const [record, allActions] = await Promise.all([getStockFundamentals(stock.symbol), getCorporateActions()]);
+  const actions = allActions.filter((a) => a.symbol === stock.symbol).sort((a, b) => a.date.localeCompare(b.date));
+
+  const financials = (record.financials ?? [])
+    .map((period) => adjustFinancialPeriod(period, stock.symbol, actions))
+    .sort((a, b) => b.year - a.year || PERIOD_ORDER[a.period] - PERIOD_ORDER[b.period]);
+  const dividendEvents = (record.dividendEvents ?? [])
+    .map((event) => adjustDividendEvent(event, stock.symbol, stock.country, actions))
+    .sort((a, b) => b.exDate.localeCompare(a.exDate));
+  const market = record.market ?? null;
+  const qualitative = record.qualitative?.status === "validated" ? record.qualitative : null;
+  const shares = market?.sharesOutstanding ?? null;
+  const marketCap =
+    stock.currentPrice !== null && shares !== null ? Math.round((stock.currentPrice * shares) / 1_000_000) : null;
+
+  const body: FundamentalsResponse = {
+    success: true,
+    symbol: stock.symbol,
+    name: stock.name,
+    country: stock.country,
+    grid: stock.sector,
+    status: market || financials.length > 0 || dividendEvents.length > 0 || qualitative ? "available" : "pending",
+    currentPrice: stock.currentPrice,
+    marketCap,
+    market,
+    financials,
+    dividendEvents,
+    corporateActions: actions,
+    qualitative,
+    analysis: analyzeFundamentals({ grid: stock.sector, price: stock.currentPrice, marketCap, market, financials, qualitative }),
+  };
+  return { status: 200 as const, body };
+}
+
+/** Today's date in ISO format (UTC). */
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** 404 response for a symbol outside the composition. */
+const UNKNOWN_STOCK_RESPONSE = {
+  status: 404 as const,
+  body: { success: false, message: "Action non trouvée dans l'indice BRVM 30." },
+};
+
+/**
+ * Saves a manual entry for one period of a stock (plan phase 3, D11, D18): validated against
+ * the stock's grid, written under the stock lock, one journal entry per change.
+ */
+export async function saveManualFundamentals(symbol: string, body: unknown) {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+
+  const validation = validateManualPeriod(body, stock.sector, todayIso());
+  if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
+
+  try {
+    const actions = await getCorporateActions();
+    const outcome = await withStockLock(stock.symbol, async () => {
+      const now = new Date().toISOString();
+      const record = await getStockFundamentals(stock.symbol);
+      const applied = applyManualPeriod(record.financials ?? [], validation.value, stock.symbol, now, actions);
+      if (!applied.ok) return applied;
+      if (applied.value.audit.length > 0) {
+        // Saved with its journal entries in one transaction (D18).
+        if (!(await saveStockFundamentals(stock.symbol, { financials: applied.value.financials }, applied.value.audit))) return null;
+      }
+      return applied;
+    });
+    if (outcome === null) return UNKNOWN_STOCK_RESPONSE;
+    if (!outcome.ok) return { status: 400 as const, body: { success: false, message: outcome.message } };
+    const changes = outcome.value.audit.length;
+    return {
+      status: 200 as const,
+      body: {
+        success: true,
+        message: changes === 0 ? "Aucune modification." : `${changes} modification(s) enregistrée(s).`,
+        period: outcome.value.period,
+      },
+    };
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
+}
+
+/** Adds or removes a corporate action (D12), under the state lock, and journals it on the stock. */
+export async function updateCorporateActions(body: unknown) {
+  const symbols = (await getState()).stocks.map((s) => s.symbol);
+  const validation = validateCorporateActionRequest(body, symbols, todayIso());
+  if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
+  const request = validation.value;
+  const symbol = request.kind === "add" ? request.action.symbol : request.symbol;
+  const date = request.kind === "add" ? request.action.date : request.date;
+
+  try {
+    return await withStateLock("maintenance", async () => {
+      const actions = await getCorporateActions();
+      const index = actions.findIndex((a) => a.symbol === symbol && a.date === date);
+      const now = new Date().toISOString();
+      if (request.kind === "add") {
+        if (index >= 0) {
+          return { status: 409 as const, body: { success: false, message: "Une opération existe déjà à cette date pour ce titre." } };
+        }
+        const next = [...actions, request.action];
+        await saveCorporateActions(next, {
+          symbol,
+          entries: [{ at: now, symbol, path: `corporateActions.${date}`, before: null, after: request.action }],
+        });
+        return { status: 200 as const, body: { success: true, message: "Opération enregistrée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
+      }
+      if (index < 0) return { status: 404 as const, body: { success: false, message: "Aucune opération à cette date pour ce titre." } };
+      const removed = actions[index];
+      const next = actions.filter((_, i) => i !== index);
+      await saveCorporateActions(next, {
+        symbol,
+        entries: [{ at: now, symbol, path: `corporateActions.${date}`, before: removed, after: null }],
+      });
+      return { status: 200 as const, body: { success: true, message: "Opération supprimée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
+    });
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
+}
+
+/** Returns the latest admin journal entries of a stock (D18), newest first. */
+export async function stockAuditLog(symbol: string, limitText = "") {
+  const target = symbol.trim().toUpperCase();
+  const stock = (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const limit = Number.parseInt(limitText, 10);
+  const entries = await getAuditEntries(stock.symbol, Number.isFinite(limit) && limit > 0 ? limit : 100);
+  return { status: 200 as const, body: { success: true, symbol: stock.symbol, entries } };
+}
+
+/** Finds a stock of the composition by symbol (any case). */
+async function findStock(symbol: string): Promise<StockData | undefined> {
+  const target = symbol.trim().toUpperCase();
+  return (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+}
+
+/** Returns the AI proposal awaiting review and the published profile of a stock (operator, D8). */
+export async function qualitativeReview(symbol: string) {
+  const stock = await findStock(symbol);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const [pending, record] = await Promise.all([getPendingQualitative(stock.symbol), getStockFundamentals(stock.symbol)]);
+  return {
+    status: 200 as const,
+    body: { success: true, symbol: stock.symbol, pending, published: record.qualitative ?? null },
+  };
+}
+
+/**
+ * Operator actions on the qualitative profile (plan phase 6, D8):
+ * - "generate": asks Gemini (Google Search) for a sourced proposal, kept pending;
+ * - "validate": publishes the proposal, with the operator's corrections and kept sources;
+ * - "reject": deletes the proposal.
+ * Each published change is journaled (D18).
+ */
+export async function updateQualitative(symbol: string, body: unknown, callerIp?: string) {
+  const stock = await findStock(symbol);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const request = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const now = new Date().toISOString();
+
+  if (request.action === "generate") {
+    if (callerIp && !(await checkRateLimit("qualitative", callerIp))) {
+      return { status: 429 as const, body: { success: false, message: "Trop de générations. Réessayez dans une heure." } };
+    }
+    let generated;
+    try {
+      generated = await generateQualitativeProfile(stock.name, stock.symbol, stock.country, stock.sector);
+    } catch (error) {
+      return internalError(error, "La génération du profil a échoué.", `Qualitative ${stock.symbol}`);
+    }
+    if (!generated) {
+      return {
+        status: 422 as const,
+        body: { success: false, message: "Aucune proposition sourcée n'a pu être générée : rien n'a été enregistré." },
+      };
+    }
+    const pending: QualitativeProfile = { status: "pending", ...generated.content, sources: generated.sources, generatedAt: now };
+    await savePendingQualitative(stock.symbol, pending);
+    await appendAuditEntries(stock.symbol, [{ at: now, symbol: stock.symbol, path: "qualitative.pending", before: null, after: "generated" }]);
+    return { status: 200 as const, body: { success: true, message: "Proposition générée, à relire avant validation.", pending } };
+  }
+
+  if (request.action === "reject") {
+    const pending = await getPendingQualitative(stock.symbol);
+    if (!pending) return { status: 404 as const, body: { success: false, message: "Aucune proposition en attente." } };
+    await deletePendingQualitative(stock.symbol);
+    await appendAuditEntries(stock.symbol, [{ at: now, symbol: stock.symbol, path: "qualitative.pending", before: "generated", after: "rejected" }]);
+    return { status: 200 as const, body: { success: true, message: "Proposition rejetée." } };
+  }
+
+  if (request.action !== "validate") {
+    return { status: 400 as const, body: { success: false, message: "Action inconnue." } };
+  }
+  const pending = await getPendingQualitative(stock.symbol);
+  if (!pending) return { status: 404 as const, body: { success: false, message: "Aucune proposition en attente." } };
+  const content = sanitizeQualitativeContent(request.profile ?? pending);
+  const sources = keptSources(pending.sources, request.sourceUris);
+  if (!hasQualitativeContent(content)) return { status: 400 as const, body: { success: false, message: "Le profil est vide." } };
+  if (sources.length === 0) return { status: 400 as const, body: { success: false, message: "Au moins une source doit être conservée." } };
+
+  try {
+    const published = await withStockLock(stock.symbol, async () => {
+      const record = await getStockFundamentals(stock.symbol);
+      const profile: QualitativeProfile = { status: "validated", ...content, sources, generatedAt: pending.generatedAt, validatedAt: now };
+      const audit = qualitativeAudit(stock.symbol, record.qualitative ?? null, profile, now);
+      if (!(await saveStockFundamentals(stock.symbol, { qualitative: profile }, audit))) return null;
+      return profile;
+    });
+    if (!published) return UNKNOWN_STOCK_RESPONSE;
+    await deletePendingQualitative(stock.symbol);
+    return { status: 200 as const, body: { success: true, message: "Profil validé et publié.", published } };
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
+}
+
+/**
+ * Snapshot of one stock for the future opportunity score (plan phase 8): ratios, trends,
+ * completeness, valuation gap and data quality. Not exposed by any route and never displayed.
+ */
+export async function fundamentalSnapshot(symbol: string): Promise<FundamentalSnapshot | null> {
+  const result = await stockFundamentals(symbol);
+  if (result.status !== 200) return null;
+  return buildFundamentalSnapshot(result.body as FundamentalsResponse, new Date().toISOString());
+}
+
+/** Snapshots of every stock of the composition, with their ratios ranked within each grid. */
+export async function fundamentalSnapshots(): Promise<FundamentalSnapshot[]> {
+  const { stocks } = await getState();
+  const asOf = new Date().toISOString();
+  const snapshots: FundamentalSnapshot[] = [];
+  for (const stock of stocks) {
+    const result = await stockFundamentals(stock.symbol);
+    if (result.status === 200) snapshots.push(buildFundamentalSnapshot(result.body as FundamentalsResponse, asOf));
+  }
+  const normalized = normalizeSnapshots(snapshots);
+  return snapshots.map((s) => ({ ...s, normalized: normalized.get(s.symbol) ?? {} }));
 }

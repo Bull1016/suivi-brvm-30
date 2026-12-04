@@ -10,6 +10,7 @@ vi.mock("../lib/brvm/scrape", async (importOriginal) => ({
   scrapeSikaQuotes: vi.fn(),
   fetchBRVMSectors: vi.fn(),
   scrapeStockDividends: vi.fn(),
+  scrapeStockFundamentals: vi.fn(async () => ({ company: null, quote: null, history: null, events: null, errors: [] })),
 }));
 
 const mocked = vi.mocked(scrape);

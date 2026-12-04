@@ -6,10 +6,15 @@ type Service = typeof import("../lib/brvm/service");
 type Store = typeof import("../lib/brvm/store");
 
 const scrapeStockDividends = vi.hoisted(() => vi.fn());
+const scrapeStockFundamentals = vi.hoisted(() => vi.fn());
 vi.mock("../lib/brvm/scrape.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/brvm/scrape")>()),
   scrapeStockDividends,
+  scrapeStockFundamentals,
 }));
+
+/** Fundamental pages with nothing found (no network in tests). */
+const NO_FUNDAMENTALS = { company: null, quote: null, history: null, events: null, errors: [] };
 
 const HISTORY = [{ year: 2025, amount: 100, paid: true }];
 
@@ -49,11 +54,15 @@ beforeEach(() => {
   }
   scrapeStockDividends.mockReset();
   scrapeStockDividends.mockResolvedValue(HISTORY);
+  scrapeStockFundamentals.mockReset();
+  scrapeStockFundamentals.mockResolvedValue(NO_FUNDAMENTALS);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("Dividend batch selection (audit M-12)", () => {
@@ -119,6 +128,26 @@ describe("Dividend batch run (audit M-12)", () => {
     for (const symbol of result.updated) {
       expect(state.stocks.find((s) => s.symbol === symbol)?.dividends).toEqual(HISTORY);
     }
+  });
+
+  it("downloads the fundamental pages with the batch hard limit as deadline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T02:00:00.000Z"));
+    const { service } = await load();
+    await service.syncDividendsBatch(1);
+    expect(scrapeStockFundamentals).toHaveBeenCalledTimes(1);
+    const [, , options] = scrapeStockFundamentals.mock.calls[0];
+    expect(options.deadline).toBe(Date.parse("2026-12-03T02:00:00.000Z") + service.DIVIDEND_BATCH_HARD_LIMIT_MS);
+  });
+
+  it("saves the dividends even when the fundamentals import throws", async () => {
+    const { service, store } = await load();
+    scrapeStockFundamentals.mockResolvedValue({ ...NO_FUNDAMENTALS, events: "not an array" });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const result = await service.syncDividendsBatch(1);
+    expect(result.updated).toHaveLength(1);
+    const state = await store.getState();
+    expect(state.stocks.find((s) => s.symbol === result.updated[0])?.dividends).toEqual(HISTORY);
   });
 
   it("moves the cursor only past the cursor stocks actually processed", async () => {

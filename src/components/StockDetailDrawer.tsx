@@ -14,6 +14,7 @@ import type { BulletinSource, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import { formatPrice, formatVariation } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { FundamentalsSummary } from "./stock/FundamentalsSummary";
 
 interface StockDetailDrawerProps {
   selectedStock: StockData | null;
@@ -182,6 +183,9 @@ formatVariation(selectedStock.variation)
                   <span className="text-xs font-bold text-ink tabular-nums mt-0.5 block">{formatPrice(selectedStock.latestDividend)}</span>
                 </div>
               </div>
+
+              {/* Fundamental analysis summary + link to /action/<SYMB> (plan phase 5) */}
+              <FundamentalsSummary symbol={selectedStock.symbol} />
 
               {/* 3. Dividend Eligibility Banner */}
               <div

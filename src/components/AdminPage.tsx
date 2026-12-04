@@ -3,10 +3,12 @@ import { ArrowLeft, Check, ExternalLink, KeyRound } from "lucide-react";
 import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/types";
 import { diffComposition } from "./CompositionUpdateBanner";
 import { apiErrorMessage } from "../utils/api";
+import { AdminFundamentals } from "./admin/AdminFundamentals";
 
 /**
  * Operator page (/admin): reviews the composition candidate extracted from the official
- * avis and activates it with the ADMIN_TOKEN. The token is sent once and never stored.
+ * avis and activates it, and enters the fundamental analysis data (plan phase 3), with the
+ * ADMIN_TOKEN. The token stays in the page state only and is never stored.
  */
 export const AdminPage: React.FC = () => {
   const [candidate, setCandidate] = React.useState<PendingComposition | null>(null);
@@ -52,10 +54,7 @@ export const AdminPage: React.FC = () => {
       const data = await res.json();
       const ok = res.ok && Boolean(data.success);
       setMessage({ text: apiErrorMessage(data, ok ? "Composition confirmée." : "Confirmation refusée."), ok });
-      if (ok) {
-        setToken("");
-        await load();
-      }
+      if (ok) await load();
     } catch {
       setMessage({ text: "Erreur réseau lors de la confirmation.", ok: false });
     } finally {
@@ -67,18 +66,34 @@ export const AdminPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12">
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-8 space-y-6 font-mono text-xs">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-6 font-mono text-xs">
         <a href="/" className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           Retour au tableau
         </a>
 
         <header className="space-y-1">
-          <h1 className="text-xl font-bold uppercase tracking-wider font-sans">Administration — composition BRVM 30</h1>
+          <h1 className="text-xl font-bold uppercase tracking-wider font-sans">Administration — BRVM 30</h1>
           <p className="text-ink/80">
             Composition active : {compositionVersion ? `avis n°${compositionVersion}` : "inconnue"}
           </p>
         </header>
+
+        <div className="flex flex-col gap-1 max-w-md">
+          <label htmlFor="admin-token">Jeton opérateur</label>
+          <div className="relative">
+            <KeyRound className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink/60" aria-hidden="true" />
+            <input
+              id="admin-token"
+              type="password"
+              autoComplete="off"
+              placeholder="Jeton opérateur"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              className="w-full h-11 bg-white border-2 border-ink pl-9 pr-2 outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </div>
 
         {isLoading && <p role="status">Chargement…</p>}
         {loadError && (
@@ -126,24 +141,6 @@ export const AdminPage: React.FC = () => {
                 confirm();
               }}
             >
-              <label htmlFor="admin-token" className="sr-only">
-                Jeton opérateur
-              </label>
-              <div className="relative flex-1 min-w-[200px]">
-                <KeyRound
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink/60"
-                  aria-hidden="true"
-                />
-                <input
-                  id="admin-token"
-                  type="password"
-                  autoComplete="off"
-                  placeholder="Jeton opérateur"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  className="w-full h-11 bg-white border-2 border-ink pl-9 pr-2 outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
               <button
                 type="submit"
                 disabled={isSubmitting || token.trim() === ""}
@@ -161,6 +158,8 @@ export const AdminPage: React.FC = () => {
             {message.text}
           </p>
         )}
+
+        {!isLoading && !loadError && <AdminFundamentals stocks={stocks} token={token} />}
       </main>
     </div>
   );

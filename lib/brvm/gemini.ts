@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, type GenerateContentResponse } from "@google/genai";
 import type { BulletinSource } from "./types.js";
+import { parseQualitativeAnswer, type QualitativeContent } from "./fundamentals/qualitative.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -62,6 +63,60 @@ Réponds uniquement par le texte de la présentation, sans titre, sans liste et 
   const sources = groundingSources(response);
   if (description.length <= 10 || sources.length === 0) return null;
   return { description, sources };
+}
+
+/**
+ * Proposes the qualitative profile of a listed company (plan phase 6, D8), grounded with
+ * Google Search. Returns null without a client, when the answer holds no usable JSON, or
+ * when no web source backs it: nothing unsourced is ever kept. The proposal is only shown
+ * after an operator validates it.
+ */
+export async function generateQualitativeProfile(
+  companyName: string,
+  symbol: string,
+  country: string,
+  sector: string
+): Promise<{ content: QualitativeContent; sources: BulletinSource[] } | null> {
+  const client = getGemini();
+  if (!client) return null;
+
+  const prompt = `Tu prépares la fiche qualitative de l'entreprise "${companyName}", cotée à la BRVM (symbole ${symbol}, pays ${country.toUpperCase()}, secteur ${sector}).
+Utilise la recherche web et n'écris que ce que les sources trouvées confirment. N'invente aucune date, aucun chiffre, aucun classement, aucun nom.
+Si une information n'est pas confirmée par une source, mets null.
+Réponds uniquement par un objet JSON (sans texte autour), en français, avec exactement cette structure :
+{
+  "identity": {
+    "foundedYear": nombre ou null,
+    "listingYear": année d'introduction à la BRVM, nombre ou null,
+    "activities": "activités principales" ou null,
+    "marketPosition": "position sur ses marchés" ou null,
+    "competitors": "principaux concurrents" ou null
+  },
+  "strategy": {
+    "competitiveAdvantage": "ce qui différencie l'entreprise" ou null,
+    "positioning": "leader ou non sur son marché" ou null,
+    "competition": "évolution de la concurrence" ou null,
+    "dependency": "dépendance à un client, un fournisseur, une matière première ou l'État" ou null,
+    "regulation": "cadre réglementaire de l'activité" ou null,
+    "investments": "projets d'investissement et perspectives" ou null,
+    "innovation": "capacité d'adaptation" ou null,
+    "governance": "gouvernance et actionnariat de référence" ou null,
+    "risks": "principaux risques économiques et sectoriels" ou null
+  }
+}
+Chaque texte fait au plus trois phrases, sans Markdown.`;
+
+  // The JSON response mode is not used together with the search tool: the JSON is parsed from the text.
+  const response = await client.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: prompt,
+    config: { tools: [{ googleSearch: {} }] },
+  });
+
+  const content = parseQualitativeAnswer(response.text ?? "");
+  const sources = groundingSources(response);
+  if (!content || sources.length === 0) return null;
+  return { content, sources };
 }
 
 /**

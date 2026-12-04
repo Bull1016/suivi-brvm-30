@@ -12,14 +12,18 @@ import {
 } from "./constants.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
 import type {
+  AuditEntry,
   BrvmState,
   BulletinAnalysis,
   BulletinItem,
   CompanyDescription,
   CompositionEntry,
+  CorporateAction,
   DividendHistory,
   PendingComposition,
+  QualitativeProfile,
   StockData,
+  StockFundamentalsRecord,
 } from "./types.js";
 
 /** Single state document used before Sprint 3; migrated then deleted on first access. */
@@ -33,6 +37,16 @@ const KEY_STOCK_LOCK_PREFIX = "brvm:lock:stock:";
 const KEY_SYNCING = "brvm:syncing";
 const KEY_SECTORS = "brvm:sectors";
 const KEY_DIV_CURSOR = "brvm:div-cursor";
+/** Corporate actions of every stock (D12), written from /admin. */
+const KEY_CORPORATE_ACTIONS = "brvm:corporate-actions";
+/** Prefix of the per-stock admin journals (D18), Redis lists, newest first. */
+const KEY_AUDIT_PREFIX = "brvm:audit:";
+/** Prefix of the AI qualitative proposals awaiting an operator (D8). */
+const KEY_QUALITATIVE_PENDING_PREFIX = "brvm:qualitative-pending:";
+/** A proposal left unreviewed expires after 30 days, like the other AI caches. */
+export const QUALITATIVE_PENDING_TTL_SECONDS = 30 * 24 * 60 * 60;
+/** Entries kept per stock journal. */
+export const AUDIT_LOG_MAX_ENTRIES = 500;
 
 /** Redis keys of the AI and bulletin caches, shared with scripts/purge-cache.ts (audit M-05). */
 export const CACHE_KEYS = {
@@ -298,6 +312,8 @@ function needsRepositoryReconciliation(state: BrvmState): boolean {
 //   brvm:meta           JSON  composition list, version, lastSync, composition control
 //   brvm:stock:<SYMB>   hash  field "quote"     market data   (written under the state lock)
 //                             field "dividends" history       (written under the stock lock)
+//                             fields "market", "financials", "dividendEvents", "qualitative"
+//                             fundamental analysis            (written under the stock lock)
 //
 // The two fields are written separately, so a quotation sync and a dividend sync of
 // the same stock can no longer overwrite each other. Streak, dividend status and latest
@@ -311,7 +327,13 @@ type StoredQuote = Pick<StockData, "currentPrice" | "high" | "low" | "variation"
 type StoredDividends = { dividends: DividendHistory[]; updatedAt: string };
 
 /** Persisted record of one stock; a missing field means "no data yet". */
-type StockRecord = { quote?: StoredQuote; dividends?: StoredDividends };
+type StockRecord = { quote?: StoredQuote; dividends?: StoredDividends } & StockFundamentalsRecord;
+
+/** Fundamental fields of a stock record (docs/PLAN_ANALYSE_FONDAMENTALE.md §4.2). */
+const FUNDAMENTAL_FIELDS = ["market", "financials", "dividendEvents", "qualitative"] as const satisfies readonly (keyof StockFundamentalsRecord)[];
+
+/** Market fields of a stock record, deleted when the stock leaves the composition. */
+const MARKET_FIELDS = ["quote", "dividends"] as const satisfies readonly (keyof StockRecord)[];
 
 /** Content of brvm:meta: everything in BrvmState except the per-stock data. */
 type StoredMeta = Omit<BrvmState, "stocks"> & { composition: CompositionEntry[] };
@@ -368,7 +390,7 @@ async function writeRecordFields(fields: { symbol: string; record: StockRecord }
   const redis = getRedis();
   if (redis) {
     const pipeline = redis.pipeline();
-    for (const { symbol, record } of fields) pipeline.hset(stockKey(symbol), record);
+    for (const { symbol, record } of fields) pipeline.hset(stockKey(symbol), record as Record<string, unknown>);
     await pipeline.exec();
     return;
   }
@@ -377,15 +399,25 @@ async function writeRecordFields(fields: { symbol: string; record: StockRecord }
   }
 }
 
-/** Deletes the records of stocks that left the composition. */
-async function deleteRecords(symbols: string[]): Promise<void> {
-  if (symbols.length === 0) return;
+/**
+ * Retires the record of a stock that left the composition: market data and dividends are
+ * deleted, while fundamental fields (manual entries, plan phase 3) are kept so that they
+ * are found again if the stock re-enters the index. Only the market fields are removed
+ * (HDEL), so a failure can never lose the kept fields. Caller holds the stock lock.
+ */
+async function retireRecord(symbol: string): Promise<void> {
   const redis = getRedis();
   if (redis) {
-    await redis.del(...symbols.map(stockKey));
+    await redis.hdel(stockKey(symbol), ...MARKET_FIELDS);
     return;
   }
-  for (const symbol of symbols) memoryRecords.delete(symbol);
+  const record = memoryRecords.get(symbol);
+  const kept: StockRecord = {};
+  for (const field of FUNDAMENTAL_FIELDS) {
+    if (record?.[field] !== undefined) (kept as Record<string, unknown>)[field] = record[field];
+  }
+  if (Object.keys(kept).length > 0) memoryRecords.set(symbol, structuredClone(kept));
+  else memoryRecords.delete(symbol);
 }
 
 /** Splits a state into its metadata (composition list + control fields). */
@@ -562,7 +594,7 @@ export async function saveState(state: BrvmState): Promise<void> {
     // Delete under the stock lock: a dividend write in flight finishes first, and any later
     // one sees the new composition and skips (saveStockDividends), so no key is recreated.
     try {
-      await withStockLock(symbol, () => deleteRecords([symbol]));
+      await withStockLock(symbol, () => retireRecord(symbol));
     } catch (error) {
       if (!(error instanceof StateLockBusyError)) throw error;
       // The composition is already saved: an orphan record is ignored on read.
@@ -584,6 +616,153 @@ export async function saveStockDividends(symbol: string, dividends: DividendHist
   if (!meta?.composition.some((entry) => entry.symbol === symbol)) return false;
   await writeRecordFields([{ symbol, record: { dividends: { dividends, updatedAt } } }]);
   return true;
+}
+
+/** Returns the fundamental fields of one stock record (empty object when nothing is stored). */
+export async function getStockFundamentals(symbol: string): Promise<StockFundamentalsRecord> {
+  const record = (await readRecords([symbol])).get(symbol);
+  const fundamentals: StockFundamentalsRecord = {};
+  if (!record) return fundamentals;
+  for (const field of FUNDAMENTAL_FIELDS) {
+    if (record[field] !== undefined) (fundamentals as Record<string, unknown>)[field] = record[field];
+  }
+  return fundamentals;
+}
+
+/**
+ * Persists the given fundamental fields of one stock, leaving its other fields untouched.
+ * Must run inside withStockLock for that symbol. Returns false, without writing, when the
+ * stock is not in the composition.
+ */
+export async function saveStockFundamentals(
+  symbol: string,
+  update: StockFundamentalsRecord,
+  audit: AuditEntry[] = []
+): Promise<boolean> {
+  if (!stockLockContext.getStore()?.has(symbol)) {
+    throw new Error(`saveStockFundamentals must be called inside withStockLock("${symbol}").`);
+  }
+  const meta = await readMeta();
+  if (!meta?.composition.some((entry) => entry.symbol === symbol)) return false;
+  const record: StockRecord = {};
+  for (const field of FUNDAMENTAL_FIELDS) {
+    if (update[field] !== undefined) (record as Record<string, unknown>)[field] = update[field];
+  }
+  if (Object.keys(record).length === 0 && audit.length === 0) return true;
+  const redis = getRedis();
+  if (redis) {
+    // One transaction: a change is never saved without its journal entries (D18).
+    const tx = redis.multi();
+    if (Object.keys(record).length > 0) tx.hset(stockKey(symbol), record as Record<string, unknown>);
+    queueAuditEntries(tx, symbol, audit);
+    await tx.exec();
+    return true;
+  }
+  if (Object.keys(record).length > 0) await writeRecordFields([{ symbol, record }]);
+  await appendAuditEntries(symbol, audit);
+  return true;
+}
+
+let memoryCorporateActions: CorporateAction[] = [];
+
+/** Returns every recorded corporate action (all stocks). */
+export async function getCorporateActions(): Promise<CorporateAction[]> {
+  const redis = getRedis();
+  if (redis) return (await redis.get<CorporateAction[]>(KEY_CORPORATE_ACTIONS)) ?? [];
+  return structuredClone(memoryCorporateActions);
+}
+
+/**
+ * Replaces the corporate actions list, with the journal entries of the change on `symbol`
+ * in the same transaction (D18). Must run inside withStateLock (single writer).
+ */
+export async function saveCorporateActions(
+  actions: CorporateAction[],
+  journal?: { symbol: string; entries: AuditEntry[] }
+): Promise<void> {
+  if (!lockContext.getStore()) {
+    throw new Error("saveCorporateActions must be called inside withStateLock.");
+  }
+  const redis = getRedis();
+  if (redis) {
+    const tx = redis.multi();
+    tx.set(KEY_CORPORATE_ACTIONS, actions);
+    if (journal) queueAuditEntries(tx, journal.symbol, journal.entries);
+    await tx.exec();
+    return;
+  }
+  memoryCorporateActions = structuredClone(actions);
+  if (journal) await appendAuditEntries(journal.symbol, journal.entries);
+}
+
+const memoryAudit = new Map<string, AuditEntry[]>();
+
+/** Redis key of the admin journal of one stock. */
+export function auditKey(symbol: string): string {
+  return `${KEY_AUDIT_PREFIX}${symbol}`;
+}
+
+/** Queues the journal writes of `entries` on a Redis pipeline or transaction. */
+function queueAuditEntries(tx: ReturnType<Redis["multi"]>, symbol: string, entries: AuditEntry[]): void {
+  if (entries.length === 0) return;
+  // LPUSH puts each value at the head in turn: pushing in chronological order leaves the newest first.
+  tx.lpush(auditKey(symbol), ...entries);
+  tx.ltrim(auditKey(symbol), 0, AUDIT_LOG_MAX_ENTRIES - 1);
+}
+
+/** Prepends entries to a stock journal, keeping the latest AUDIT_LOG_MAX_ENTRIES (D18). */
+export async function appendAuditEntries(symbol: string, entries: AuditEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  // Newest first: the last entry of `entries` is the most recent one.
+  const newestFirst = [...entries].reverse();
+  const redis = getRedis();
+  if (redis) {
+    const pipeline = redis.pipeline();
+    queueAuditEntries(pipeline, symbol, entries);
+    await pipeline.exec();
+    return;
+  }
+  const current = memoryAudit.get(symbol) ?? [];
+  memoryAudit.set(symbol, [...structuredClone(newestFirst), ...current].slice(0, AUDIT_LOG_MAX_ENTRIES));
+}
+
+/** Returns the latest journal entries of a stock, newest first. */
+export async function getAuditEntries(symbol: string, limit: number = AUDIT_LOG_MAX_ENTRIES): Promise<AuditEntry[]> {
+  const count = Math.max(0, Math.min(limit, AUDIT_LOG_MAX_ENTRIES));
+  if (count === 0) return [];
+  const redis = getRedis();
+  if (redis) return await redis.lrange<AuditEntry>(auditKey(symbol), 0, count - 1);
+  return structuredClone((memoryAudit.get(symbol) ?? []).slice(0, count));
+}
+
+const memoryQualitativePending = new Map<string, Expiring<QualitativeProfile>>();
+
+/** Returns the AI qualitative proposal awaiting review for a stock, if any. */
+export async function getPendingQualitative(symbol: string): Promise<QualitativeProfile | null> {
+  const redis = getRedis();
+  if (redis) return await redis.get<QualitativeProfile>(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`);
+  return readExpiring(memoryQualitativePending, symbol);
+}
+
+/** Stores (replaces) the AI qualitative proposal of a stock; never served before validation. */
+export async function savePendingQualitative(symbol: string, profile: QualitativeProfile): Promise<void> {
+  if (profile.sources.length === 0) throw new Error("Une proposition sans source ne doit pas être enregistrée.");
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`, profile, { ex: QUALITATIVE_PENDING_TTL_SECONDS });
+    return;
+  }
+  writeExpiring(memoryQualitativePending, symbol, profile, QUALITATIVE_PENDING_TTL_SECONDS);
+}
+
+/** Deletes the AI qualitative proposal of a stock (validated or rejected). */
+export async function deletePendingQualitative(symbol: string): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.del(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`);
+    return;
+  }
+  memoryQualitativePending.delete(symbol);
 }
 
 /** Composition control metadata that can be updated without touching the served stocks. */
