@@ -11,24 +11,33 @@ export function useFundamentals(symbol: string | null) {
   const [data, setData] = useState<FundamentalsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  /** The symbol is not in the BRVM 30 (HTTP 404). */
+  const [notFound, setNotFound] = useState(false);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!symbol) {
       setData(null);
       setError(null);
+      setNotFound(false);
       setIsLoading(false);
       return;
     }
     const controller = new AbortController();
     setIsLoading(true);
     setError(null);
+    setNotFound(false);
     (async () => {
       try {
         const res = await fetch(`/api/brvm30/fundamentals/${encodeURIComponent(symbol)}`, {
           cache: "no-store",
           signal: controller.signal,
         });
+        if (res.status === 404) {
+          setData(null);
+          setNotFound(true);
+          return;
+        }
         const body = await res.json();
         if (!res.ok || !body.success) throw new Error(apiErrorMessage(body, "Chargement de l'analyse impossible."));
         setData(body as FundamentalsResponse);
@@ -44,5 +53,5 @@ export function useFundamentals(symbol: string | null) {
   }, [symbol, version]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
-  return { data, error, isLoading, reload };
+  return { data, error, isLoading, notFound, reload };
 }

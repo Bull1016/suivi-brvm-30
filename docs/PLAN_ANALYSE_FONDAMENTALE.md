@@ -235,14 +235,16 @@ Point d'attention de la phase 1 traité : un titre qui sort de l'indice perd ses
 5. [x] Servi dans `GET /api/brvm30/fundamentals/:symbol` (champ `analysis`), recalculé à chaque lecture, rien n'est stocké.
 6. [x] Tests (`tests/fundamentals-ratios.test.ts`) sur les données réelles SNTS et BOAB (PER 9,91 et croissances du CA identiques à Sika) et cas limites.
 
-### Phase 5 — Page `/action/<SYMB>` (3 j)
-1. Routage minimal dans `src/main.tsx` (pas de dépendance de routeur sauf si nécessaire) ; réécriture vers `index.html` dans `vercel.json` et Express ; titre symbole inconnu → page « titre introuvable ».
-2. Sections : **Bourse** (§2), **Finances** (§3/§5, annuel + intermédiaire), **Ratios** (§4, selon la grille), **Dividendes** (§7, calendrier des détachements), **Profil** (§1/§6, qualitatif validé avec sources), **Valorisation** (§8, phase 7), **Complétude** (§10).
-3. Provenance de chaque valeur (Sika, saisie, calcul, ajusté) ; « non renseigné » si absente.
-4. Tiroir : résumé (capitalisation, PER, rendement) + lien « Analyse complète ».
-5. Hook `useFundamentals.ts` (`AbortController`) ; rien dans `App.tsx`.
-6. Accessibilité (tableaux `<caption>`/`scope`, 44 px), mode sombre, mobile.
-7. Tests : titre sans données, banque, industrie, symbole inconnu.
+### Phase 5 — Page `/action/<SYMB>` (3 j) — faite le 04/12/2026
+1. [x] Routage minimal sans dépendance (`src/utils/route.ts`, `src/main.tsx`), navigation par rechargement complet ; réécriture `/action/:symbol` → `index.html` dans `vercel.json` (Express et Vite servent déjà la SPA) ; symbole hors indice → « Titre introuvable ».
+2. [x] Sections (`src/components/stock/`) : **Bourse**, **Finances** (5 derniers exercices + 4 dernières périodes intermédiaires, lignes générées depuis la grille, postes vides masqués et comptés), **Ratios** (dernier exercice selon la grille + historique 5 ans avec croissance et TCAM), **Dividendes** (rendement, taux de distribution, calendrier des détachements en net base actuelle, montants « à vérifier »), **Profil** (actionnaires, dirigeants, qualitatif validé avec sources), **Valorisation** (emplacement de la phase 7), **Complétude** (checklist et score).
+3. [x] Provenance de chaque valeur (Sika, Saisie, Calcul, Ajusté) avec légende ; « non renseigné » si absente, avec les champs manquants pour un ratio.
+4. [x] Tiroir : résumé (capitalisation, PER, rendement) + lien « Analyse complète » (`FundamentalsSummary`).
+5. [x] Hook `useFundamentals.ts` (`AbortController`, `notFound`) ; rien dans `App.tsx`.
+6. [x] Accessibilité : tableaux avec `<caption>` et `scope`, en-têtes de ligne, menu de sections et liens de 44 px ; mode sombre (bouton de thème sur la page) ; tableaux défilants sur mobile.
+7. [x] Tests (`tests/stock-page.test.tsx`) : routage, titre sans données, banque (BOAB réel), industrie (saisie ajustée), symbole inconnu, résumé du tiroir.
+
+Contrôle visuel du 04/12/2026 (serveur local, SNTS rechargé depuis Sika) : page rendue sans erreur console. Le cours local venait du seed (42 500, avant le split) : capitalisation et PER faux d'un facteur 10 tant que la synchro des cours n'a pas tourné, et fourchette 1 an rejetée par le contrôle de la phase 2, comme prévu.
 
 ### Phase 6 — Qualitatif IA sourcé + validation (2 j)
 1. `generateQualitativeProfile()` dans `gemini.ts` : Google Search, JSON structuré, **sources obligatoires** (sinon rien n'est enregistré).

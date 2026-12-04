@@ -2,13 +2,16 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {AdminPage} from './components/AdminPage.tsx';
+import {StockPage} from './components/stock/StockPage.tsx';
+import {resolveRoute} from './utils/route.ts';
 import './index.css';
 
-// The operator page has no link from the public UI; it is served on /admin only.
-const isAdminPage = window.location.pathname.replace(/\/+$/, '') === '/admin';
+// Minimal routing (plan phase 5): the operator page has no link from the public UI; each
+// stock has a full analysis page at /action/<SYMB>. Navigation between pages is a full load.
+const route = resolveRoute(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isAdminPage ? <AdminPage /> : <App />}
+    {route.page === 'admin' ? <AdminPage /> : route.page === 'stock' ? <StockPage symbol={route.symbol} /> : <App />}
   </StrictMode>,
 );

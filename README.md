@@ -115,7 +115,7 @@ Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.
 
 ### 2.0 Analyse fondamentale (saisie opérateur)
 
-Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données sont servies par `GET /api/brvm30/fundamentals/<SYMB>`. La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
+Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données, ratios et score de complétude sont servis par `GET /api/brvm30/fundamentals/<SYMB>` et affichés sur la page **`/action/<SYMB>`** (lien « Analyse complète » du tiroir d'un titre). La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
 
 - de saisir les comptes par période (exercices et intermédiaires, montants en millions de FCFA), avec un formulaire propre à la grille sectorielle du titre ; une valeur saisie n'est jamais écrasée par l'import Sika, et un écart de plus de 1 % est signalé ;
 - d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ;
