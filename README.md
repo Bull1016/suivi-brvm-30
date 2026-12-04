@@ -120,6 +120,7 @@ Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, dep
 - de saisir les comptes par période (exercices et intermédiaires, montants en millions de FCFA), avec un formulaire propre à la grille sectorielle du titre ; une valeur saisie n'est jamais écrasée par l'import Sika, et un écart de plus de 1 % est signalé ;
 - d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ;
 - de vérifier les détachements de dividende dont le montant n'a pas pu être rapproché ;
+- de générer par IA (Gemini + Google Search) une proposition de profil qualitatif sourcée (activités, concurrence, stratégie, risques), de la corriger, de choisir les sources conservées puis de la valider ou la rejeter ; seul un profil validé est publié (10 générations par heure) ;
 - de consulter le journal des saisies du titre.
 
 Détails : `docs/PLAN_ANALYSE_FONDAMENTALE.md`.

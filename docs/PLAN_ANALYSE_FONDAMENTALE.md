@@ -246,12 +246,12 @@ Point d'attention de la phase 1 traité : un titre qui sort de l'indice perd ses
 
 Contrôle visuel du 04/12/2026 (serveur local, SNTS rechargé depuis Sika) : page rendue sans erreur console. Le cours local venait du seed (42 500, avant le split) : capitalisation et PER faux d'un facteur 10 tant que la synchro des cours n'a pas tourné, et fourchette 1 an rejetée par le contrôle de la phase 2, comme prévu.
 
-### Phase 6 — Qualitatif IA sourcé + validation (2 j)
-1. `generateQualitativeProfile()` dans `gemini.ts` : Google Search, JSON structuré, **sources obligatoires** (sinon rien n'est enregistré).
-2. Déclenchement depuis `/admin` uniquement, profil de rate limit dédié.
-3. Écran de validation : relire, corriger, valider ou rejeter ; journalisé.
-4. Rendu sans HTML brut ; pas de nouvelle origine CSP.
-5. Tests avec Gemini simulé.
+### Phase 6 — Qualitatif IA sourcé + validation (2 j) — faite le 04/12/2026
+1. [x] `generateQualitativeProfile()` dans `gemini.ts` : Google Search, JSON demandé dans le texte (le mode JSON ne se combine pas avec l'outil de recherche), lu et nettoyé par `lib/brvm/fundamentals/qualitative.ts` (texte brut, sans balise ni Markdown ni renvoi « [1] », années plausibles, 2 000 caractères au plus par champ). **Sources obligatoires** : sans source ou sans JSON exploitable, rien n'est enregistré (422).
+2. [x] Déclenchement depuis `/admin` uniquement : `POST /api/brvm30/qualitative/:symbol` (`action: "generate" | "validate" | "reject"`) et `GET` pour la relecture, jeton opérateur ; profil de rate limit dédié `qualitative` (10 générations / heure) en plus du profil `admin`. La proposition attend dans `brvm:qualitative-pending:<SYMB>` (expire après 30 jours) et n'est jamais servie au public.
+3. [x] Écran de validation (`QualitativeReview`) : relire, corriger chaque champ, décocher des sources (on ne peut garder que des sources de la proposition, au moins une), valider ou rejeter. Génération, rejet et chaque champ publié modifié sont journalisés.
+4. [x] Rendu sans HTML brut (texte React échappé) ; liens de sources externes ouverts dans un nouvel onglet, aucune nouvelle origine CSP.
+5. [x] Tests avec Gemini simulé (`tests/qualitative.test.ts`, `tests/admin-fundamentals.test.tsx`) : lecture de la réponse, refus sans source, proposition invisible du public, publication corrigée, rejet, rate limit, jeton requis, erreur générique.
 
 ### Phase 7 — Simulateur de valorisation (2 j)
 1. `lib/brvm/fundamentals/valuation.ts` : PER cible, P/B cible, DDM (Gordon), DCF (FCF actualisés + valeur terminale), EV/EBIT, EV/EBITDA (EV = capitalisation + dette financière − trésorerie).

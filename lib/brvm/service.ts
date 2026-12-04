@@ -9,6 +9,9 @@ import { buildFundamentalsImport } from "./fundamentals/import.js";
 import { analyzeFundamentals } from "./fundamentals/ratios.js";
 import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "./fundamentals/manual.js";
 import {
+  deletePendingQualitative,
+  getPendingQualitative,
+  savePendingQualitative,
   appendAuditEntries,
   getAuditEntries,
   getCorporateActions,
@@ -29,7 +32,8 @@ import {
   withStateLock,
   withStockLock,
 } from "./store.js";
-import { generateCompanyDescription, analyzeBulletinWithGemini } from "./gemini.js";
+import { generateCompanyDescription, analyzeBulletinWithGemini, generateQualitativeProfile } from "./gemini.js";
+import { keptSources, qualitativeAudit, sanitizeQualitativeContent, hasQualitativeContent } from "./fundamentals/qualitative.js";
 import {
   checkCompositionUpdate,
   confirmCompositionUpdate,
@@ -39,7 +43,7 @@ import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
 import { BusinessError, internalError } from "./errors.js";
 import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
-import type { DividendHistory, FundamentalsResponse, PeriodKind, StockData } from "./types.js";
+import type { DividendHistory, FundamentalsResponse, PeriodKind, QualitativeProfile, StockData } from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
 function brvm30Url() {
@@ -652,4 +656,91 @@ export async function stockAuditLog(symbol: string, limitText = "") {
   const limit = Number.parseInt(limitText, 10);
   const entries = await getAuditEntries(stock.symbol, Number.isFinite(limit) && limit > 0 ? limit : 100);
   return { status: 200 as const, body: { success: true, symbol: stock.symbol, entries } };
+}
+
+/** Finds a stock of the composition by symbol (any case). */
+async function findStock(symbol: string): Promise<StockData | undefined> {
+  const target = symbol.trim().toUpperCase();
+  return (await getState()).stocks.find((s) => s.symbol.toUpperCase() === target);
+}
+
+/** Returns the AI proposal awaiting review and the published profile of a stock (operator, D8). */
+export async function qualitativeReview(symbol: string) {
+  const stock = await findStock(symbol);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const [pending, record] = await Promise.all([getPendingQualitative(stock.symbol), getStockFundamentals(stock.symbol)]);
+  return {
+    status: 200 as const,
+    body: { success: true, symbol: stock.symbol, pending, published: record.qualitative ?? null },
+  };
+}
+
+/**
+ * Operator actions on the qualitative profile (plan phase 6, D8):
+ * - "generate": asks Gemini (Google Search) for a sourced proposal, kept pending;
+ * - "validate": publishes the proposal, with the operator's corrections and kept sources;
+ * - "reject": deletes the proposal.
+ * Each published change is journaled (D18).
+ */
+export async function updateQualitative(symbol: string, body: unknown, callerIp?: string) {
+  const stock = await findStock(symbol);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const request = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const now = new Date().toISOString();
+
+  if (request.action === "generate") {
+    if (callerIp && !(await checkRateLimit("qualitative", callerIp))) {
+      return { status: 429 as const, body: { success: false, message: "Trop de générations. Réessayez dans une heure." } };
+    }
+    let generated;
+    try {
+      generated = await generateQualitativeProfile(stock.name, stock.symbol, stock.country, stock.sector);
+    } catch (error) {
+      return internalError(error, "La génération du profil a échoué.", `Qualitative ${stock.symbol}`);
+    }
+    if (!generated) {
+      return {
+        status: 422 as const,
+        body: { success: false, message: "Aucune proposition sourcée n'a pu être générée : rien n'a été enregistré." },
+      };
+    }
+    const pending: QualitativeProfile = { status: "pending", ...generated.content, sources: generated.sources, generatedAt: now };
+    await savePendingQualitative(stock.symbol, pending);
+    await appendAuditEntries(stock.symbol, [{ at: now, symbol: stock.symbol, path: "qualitative.pending", before: null, after: "generated" }]);
+    return { status: 200 as const, body: { success: true, message: "Proposition générée, à relire avant validation.", pending } };
+  }
+
+  if (request.action === "reject") {
+    const pending = await getPendingQualitative(stock.symbol);
+    if (!pending) return { status: 404 as const, body: { success: false, message: "Aucune proposition en attente." } };
+    await deletePendingQualitative(stock.symbol);
+    await appendAuditEntries(stock.symbol, [{ at: now, symbol: stock.symbol, path: "qualitative.pending", before: "generated", after: "rejected" }]);
+    return { status: 200 as const, body: { success: true, message: "Proposition rejetée." } };
+  }
+
+  if (request.action !== "validate") {
+    return { status: 400 as const, body: { success: false, message: "Action inconnue." } };
+  }
+  const pending = await getPendingQualitative(stock.symbol);
+  if (!pending) return { status: 404 as const, body: { success: false, message: "Aucune proposition en attente." } };
+  const content = sanitizeQualitativeContent(request.profile ?? pending);
+  const sources = keptSources(pending.sources, request.sourceUris);
+  if (!hasQualitativeContent(content)) return { status: 400 as const, body: { success: false, message: "Le profil est vide." } };
+  if (sources.length === 0) return { status: 400 as const, body: { success: false, message: "Au moins une source doit être conservée." } };
+
+  try {
+    const published = await withStockLock(stock.symbol, async () => {
+      const record = await getStockFundamentals(stock.symbol);
+      const profile: QualitativeProfile = { status: "validated", ...content, sources, generatedAt: pending.generatedAt, validatedAt: now };
+      if (!(await saveStockFundamentals(stock.symbol, { qualitative: profile }))) return null;
+      await appendAuditEntries(stock.symbol, qualitativeAudit(stock.symbol, record.qualitative ?? null, profile, now));
+      return profile;
+    });
+    if (!published) return UNKNOWN_STOCK_RESPONSE;
+    await deletePendingQualitative(stock.symbol);
+    return { status: 200 as const, body: { success: true, message: "Profil validé et publié.", published } };
+  } catch (error) {
+    if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
+    throw error;
+  }
 }

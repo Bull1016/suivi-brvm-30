@@ -21,6 +21,7 @@ import type {
   CorporateAction,
   DividendHistory,
   PendingComposition,
+  QualitativeProfile,
   StockData,
   StockFundamentalsRecord,
 } from "./types.js";
@@ -40,6 +41,10 @@ const KEY_DIV_CURSOR = "brvm:div-cursor";
 const KEY_CORPORATE_ACTIONS = "brvm:corporate-actions";
 /** Prefix of the per-stock admin journals (D18), Redis lists, newest first. */
 const KEY_AUDIT_PREFIX = "brvm:audit:";
+/** Prefix of the AI qualitative proposals awaiting an operator (D8). */
+const KEY_QUALITATIVE_PENDING_PREFIX = "brvm:qualitative-pending:";
+/** A proposal left unreviewed expires after 30 days, like the other AI caches. */
+export const QUALITATIVE_PENDING_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Entries kept per stock journal. */
 export const AUDIT_LOG_MAX_ENTRIES = 500;
 
@@ -695,6 +700,36 @@ export async function getAuditEntries(symbol: string, limit: number = AUDIT_LOG_
   const redis = getRedis();
   if (redis) return await redis.lrange<AuditEntry>(auditKey(symbol), 0, count - 1);
   return structuredClone((memoryAudit.get(symbol) ?? []).slice(0, count));
+}
+
+const memoryQualitativePending = new Map<string, Expiring<QualitativeProfile>>();
+
+/** Returns the AI qualitative proposal awaiting review for a stock, if any. */
+export async function getPendingQualitative(symbol: string): Promise<QualitativeProfile | null> {
+  const redis = getRedis();
+  if (redis) return await redis.get<QualitativeProfile>(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`);
+  return readExpiring(memoryQualitativePending, symbol);
+}
+
+/** Stores (replaces) the AI qualitative proposal of a stock; never served before validation. */
+export async function savePendingQualitative(symbol: string, profile: QualitativeProfile): Promise<void> {
+  if (profile.sources.length === 0) throw new Error("Une proposition sans source ne doit pas être enregistrée.");
+  const redis = getRedis();
+  if (redis) {
+    await redis.set(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`, profile, { ex: QUALITATIVE_PENDING_TTL_SECONDS });
+    return;
+  }
+  writeExpiring(memoryQualitativePending, symbol, profile, QUALITATIVE_PENDING_TTL_SECONDS);
+}
+
+/** Deletes the AI qualitative proposal of a stock (validated or rejected). */
+export async function deletePendingQualitative(symbol: string): Promise<void> {
+  const redis = getRedis();
+  if (redis) {
+    await redis.del(`${KEY_QUALITATIVE_PENDING_PREFIX}${symbol}`);
+    return;
+  }
+  memoryQualitativePending.delete(symbol);
 }
 
 /** Composition control metadata that can be updated without touching the served stocks. */

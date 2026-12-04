@@ -1,9 +1,13 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { AdminFundamentals } from "../src/components/admin/AdminFundamentals";
 import { parseAmountInput } from "../src/utils/adminApi";
+import { QualitativeReview } from "../src/components/admin/QualitativeReview";
 import type { FundamentalsResponse, StockData } from "../lib/brvm/types";
+
+// These forms render many fields: under a full parallel run the default 1 s wait is too short.
+configure({ asyncUtilTimeout: 5000 });
 
 const stock: StockData = {
   name: "Bank of Africa Bénin",
@@ -154,5 +158,50 @@ describe("Admin fundamentals entry (plan phase 3)", () => {
       factor: 2,
       label: "Attribution gratuite 1 pour 1",
     });
+  });
+});
+
+describe("Qualitative review (plan phase 6)", () => {
+  it("loads the proposal, lets the operator edit it and drop a source, then validates", async () => {
+    const pending = {
+      status: "pending",
+      identity: { foundedYear: 1985, listingYear: 1998, activities: "Télécoms.", marketPosition: null, competitors: null },
+      strategy: {
+        competitiveAdvantage: null,
+        positioning: null,
+        competition: null,
+        dependency: null,
+        regulation: null,
+        investments: null,
+        innovation: null,
+        governance: null,
+        risks: "Concurrence.",
+      },
+      sources: [
+        { title: "Rapport", uri: "https://www.sonatel.sn/rapport" },
+        { title: "Blog", uri: "https://blog.example/x" },
+      ],
+      generatedAt: "2026-12-04T09:00:00.000Z",
+    };
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return new Response(JSON.stringify({ success: true, message: "Profil validé et publié." }), { status: 200 });
+      return new Response(JSON.stringify({ success: true, pending, published: null }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onPublished = vi.fn();
+    const { getByRole, findByLabelText, getByLabelText, findByText } = render(<QualitativeReview symbol="SNTS" token="secret-token" onPublished={onPublished} />);
+    fireEvent.click(getByRole("button", { name: "Afficher" }));
+    const risks = (await findByLabelText("Risques")) as HTMLTextAreaElement;
+    expect(risks.value).toBe("Concurrence.");
+    fireEvent.change(getByLabelText("Position sur le marché"), { target: { value: "Leader au Sénégal." } });
+    fireEvent.click(getByLabelText("Blog"));
+    fireEvent.click(getByRole("button", { name: /Valider et publier/ }));
+    expect(await findByText("Profil validé et publié.")).toBeTruthy();
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect(body.action).toBe("validate");
+    expect(body.sourceUris).toEqual(["https://www.sonatel.sn/rapport"]);
+    expect(body.profile.identity).toMatchObject({ foundedYear: 1985, marketPosition: "Leader au Sénégal.", competitors: null });
+    expect(onPublished).toHaveBeenCalled();
   });
 });

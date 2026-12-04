@@ -7,7 +7,9 @@ import {
   syncDividendsBatch,
   syncDividendsForSymbol,
   saveManualFundamentals,
+  qualitativeReview,
   stockAuditLog,
+  updateQualitative,
   stockFundamentals,
   syncQuotations,
   updateCorporateActions,
@@ -170,6 +172,25 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Impossible de charger le journal.",
     handle: async ({ params, query }) =>
       params.symbol ? stockAuditLog(params.symbol, query.limit ?? "") : missingParam("Symbole manquant."),
+  },
+  {
+    // AI qualitative profile (plan phase 6): proposal, review and publication by an operator.
+    method: "GET",
+    path: "/api/brvm30/qualitative/:symbol",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Impossible de charger le profil qualitatif.",
+    handle: async ({ params }) => (params.symbol ? qualitativeReview(params.symbol) : missingParam("Symbole manquant.")),
+  },
+  {
+    method: "POST",
+    path: "/api/brvm30/qualitative/:symbol",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Erreur lors du traitement du profil qualitatif.",
+    readsBody: true,
+    handle: async ({ params, body, ip }) =>
+      params.symbol ? updateQualitative(params.symbol, body, ip) : missingParam("Symbole manquant."),
   },
   {
     method: "GET",

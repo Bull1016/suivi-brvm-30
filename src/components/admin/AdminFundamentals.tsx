@@ -5,6 +5,7 @@ import { useFundamentals } from "../../hooks/useFundamentals";
 import { adminCall } from "../../utils/adminApi";
 import { CorporateActionsEditor } from "./CorporateActionsEditor";
 import { PeriodEditor } from "./PeriodEditor";
+import { QualitativeReview } from "./QualitativeReview";
 
 /** Short text of a journal value. */
 function auditValue(value: unknown): string {
@@ -78,6 +79,8 @@ export const AdminFundamentals: React.FC<Props> = ({ stocks, token }) => {
           </p>
           <PeriodEditor symbol={data.symbol} grid={data.grid} financials={data.financials} token={token} onSaved={onSaved} />
           <CorporateActionsEditor symbol={data.symbol} actions={data.corporateActions} token={token} onSaved={onSaved} />
+
+          <QualitativeReview symbol={data.symbol} token={token} onPublished={onSaved} />
 
           <section aria-labelledby="events-check-title" className="border-2 border-ink bg-white p-3 space-y-2">
             <h3 id="events-check-title" className="font-bold uppercase tracking-wider">
