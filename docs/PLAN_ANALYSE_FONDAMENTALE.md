@@ -263,8 +263,16 @@ Contrôle visuel du 04/12/2026 (serveur local, SNTS rechargé depuis Sika) : pag
 
 Contrôle visuel du 04/12/2026 (BOAB, cours local 9 000 FCFA) : PER 9 × 495,73 = 4 462 FCFA, Gordon 585 × 1,03 / 0,10 = 6 026 FCFA, P/B « non renseigné » faute de capitaux propres saisis.
 
-### Phase 8 — Préparation du score (½ j)
-`fundamentalSnapshot(symbol)` : ratios normalisés, tendances, complétude, grille → entrée du futur modèle de score. Aucune note affichée en V1.
+### Phase 8 — Préparation du score (½ j) — faite le 04/12/2026
+`fundamentalSnapshot(symbol)` et `fundamentalSnapshots()` (`lib/brvm/service.ts`, construction dans `lib/brvm/fundamentals/snapshot.ts`) : entrée du futur modèle de score, format versionné (`SNAPSHOT_VERSION`). Aucune route, aucune note affichée en V1.
+- **Ratios** du dernier exercice (unités d'affichage) + rendement du free cash flow (FCF / capitalisation).
+- **Tendances** sur 5 ans (CA, résultat net, BPA, dividende, capitaux propres) : TCAM, dernière croissance, années en hausse et en baisse.
+- **Dividendes** : années versées sur les années observées.
+- **Valorisation** : méthodes calculables avec les hypothèses par défaut et écart de la synthèse au cours.
+- **Complétude** : score, statut des 15 points, points indispensables manquants.
+- **Qualité des données** : détachements à vérifier, écarts Sika / saisie, périmètres non précisés, profil qualitatif validé.
+- **Normalisation** (`normalizeSnapshots`) : rang centile dans la grille, de 0 (moins bon) à 1 (meilleur), selon le sens de chaque ratio (`RATIO_DIRECTION` : PER, endettement, coût du risque… plus bas = mieux). Les montants (BPA, FCF, bénéfices non distribués) et les ratios sans sens établi (taux de distribution, CAPEX / CA, crédits / dépôts) ne sont pas normalisés.
+- Tests : `tests/snapshot.test.ts` (SNTS réel, classement avec égalités et valeurs manquantes, 30 titres).
 
 ### Phase 9 — Documentation (½ j, au fil de l'eau)
 `README.md`, `.claude/CLAUDE.md` (champs Redis, règle de fusion, journal, opérations sur titres), ce plan.

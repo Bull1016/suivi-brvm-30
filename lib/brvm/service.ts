@@ -7,6 +7,7 @@ import {
 } from "./scrape.js";
 import { buildFundamentalsImport } from "./fundamentals/import.js";
 import { analyzeFundamentals } from "./fundamentals/ratios.js";
+import { buildFundamentalSnapshot, normalizeSnapshots, type FundamentalSnapshot } from "./fundamentals/snapshot.js";
 import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "./fundamentals/manual.js";
 import {
   deletePendingQualitative,
@@ -743,4 +744,27 @@ export async function updateQualitative(symbol: string, body: unknown, callerIp?
     if (error instanceof StateLockBusyError) return STATE_BUSY_RESPONSE;
     throw error;
   }
+}
+
+/**
+ * Snapshot of one stock for the future opportunity score (plan phase 8): ratios, trends,
+ * completeness, valuation gap and data quality. Not exposed by any route and never displayed.
+ */
+export async function fundamentalSnapshot(symbol: string): Promise<FundamentalSnapshot | null> {
+  const result = await stockFundamentals(symbol);
+  if (result.status !== 200) return null;
+  return buildFundamentalSnapshot(result.body as FundamentalsResponse, new Date().toISOString());
+}
+
+/** Snapshots of every stock of the composition, with their ratios ranked within each grid. */
+export async function fundamentalSnapshots(): Promise<FundamentalSnapshot[]> {
+  const { stocks } = await getState();
+  const asOf = new Date().toISOString();
+  const snapshots: FundamentalSnapshot[] = [];
+  for (const stock of stocks) {
+    const result = await stockFundamentals(stock.symbol);
+    if (result.status === 200) snapshots.push(buildFundamentalSnapshot(result.body as FundamentalsResponse, asOf));
+  }
+  const normalized = normalizeSnapshots(snapshots);
+  return snapshots.map((s) => ({ ...s, normalized: normalized.get(s.symbol) ?? {} }));
 }
