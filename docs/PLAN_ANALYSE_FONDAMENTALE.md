@@ -3,7 +3,7 @@
 > **Source fonctionnelle** : [Analyse_Fondamentale.md](Analyse_Fondamentale.md) (§1 à §10).
 > **Rédigé le** : 03/12/2026, à partir du code de `main` au commit `e36ea6c`.
 > **Objectif final** (hors périmètre de ce plan) : noter chaque entreprise et calculer un score d'opportunité d'investissement par modèle mathématique. Ce plan prépare les données et les calculs dont ce score aura besoin.
-> **Statut** : décisions D1–D20 validées (03/12/2026). Phase 0 faite et close le 03/12/2026 (§10) ; valeurs du simulateur validées (§10.5).
+> **Statut** : décisions D1–D20 validées (03/12/2026). **Plan réalisé** : phases 0 à 9 faites les 03 et 04/12/2026 (détail de chaque phase au §5, résultats de la phase 0 au §10). Reste hors plan : le calcul du score (§8) et les actions opérateur après déploiement (§6).
 
 ---
 
@@ -274,8 +274,10 @@ Contrôle visuel du 04/12/2026 (BOAB, cours local 9 000 FCFA) : PER 9 × 495,73 
 - **Normalisation** (`normalizeSnapshots`) : rang centile dans la grille, de 0 (moins bon) à 1 (meilleur), selon le sens de chaque ratio (`RATIO_DIRECTION` : PER, endettement, coût du risque… plus bas = mieux). Les montants (BPA, FCF, bénéfices non distribués) et les ratios sans sens établi (taux de distribution, CAPEX / CA, crédits / dépôts) ne sont pas normalisés.
 - Tests : `tests/snapshot.test.ts` (SNTS réel, classement avec égalités et valeurs manquantes, 30 titres).
 
-### Phase 9 — Documentation (½ j, au fil de l'eau)
-`README.md`, `.claude/CLAUDE.md` (champs Redis, règle de fusion, journal, opérations sur titres), ce plan.
+### Phase 9 — Documentation (½ j, au fil de l'eau) — faite le 04/12/2026
+- [x] `README.md` : fonctionnalité « Analyse fondamentale », structure, clés Redis (`market`, `financials`, `dividendEvents`, `qualitative`, `brvm:corporate-actions`, `brvm:audit:<SYMB>`, `brvm:qualitative-pending:<SYMB>`), saisie opérateur, lot dividendes, actions après déploiement, avertissement.
+- [x] `.claude/CLAUDE.md` : dossier `lib/brvm/fundamentals/`, routage, routes et rate limits opérateur, règles de données (unités, fusion D11, opérations sur titres, recalcul à la lecture, journal, qualitatif validé, titres sortants), pièges (brut / net Sika, lecture par libellé, seed SNTS).
+- [x] Ce plan : statut, détail de chaque phase, écarts avec la version initiale.
 
 ---
 
@@ -296,6 +298,14 @@ Découpage en PR :
 
 Estimation : **≈ 18 jours** de développement, hors temps de saisie (30 titres × 5 exercices + intermédiaires).
 Chaque PR : `npm run lint && npm test && npm run build` verts, tests sans réseau.
+
+**Livraison réelle** : les phases 0 à 9 ont été menées sur une seule branche (`claude/phase-0-analyse-fondamentale-186f24`), un commit par phase, livrables en une PR ou à découper selon le tableau ci-dessus.
+
+**Actions opérateur après déploiement** (dans `/admin`, jeton opérateur) :
+1. saisir les opérations sur titres : SNTS, fractionnement 10 pour 1 au 26/10/2026 (facteur 10) ; BOAB, attribution gratuite 1 pour 1 de 2024 (facteur 2, date à relever sur l'avis BRVM, §10.4) ;
+2. recharger SNTS et BOAB, puis traiter les « Détachements à vérifier » restants (BOAB 2022 et 2023) ;
+3. archiver dans `docs/` l'avis BRVM du fractionnement SNTS ;
+4. préciser le périmètre des exercices importés de Sika au fil des saisies (`unknown` → consolidés ou sociaux).
 
 ---
 

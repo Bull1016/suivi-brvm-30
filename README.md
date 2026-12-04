@@ -34,9 +34,15 @@
 - **Analyse IA des bulletins** : le modèle Gemini extrait et synthétise indices, volumes, obligations et détachements de dividendes.
 - Recherche Google Grounding pour enrichir l'analyse avec des sources en temps réel.
 
+### Analyse fondamentale (`/action/<SYMB>`)
+- Page d'analyse par titre : Bourse (capitalisation, flottant, plus haut / plus bas 1 an, volume moyen, bêta), Finances (5 exercices et périodes intermédiaires), Ratios (selon la grille sectorielle, historique 5 ans et TCAM), Dividendes (calendrier des détachements en net), Profil (actionnaires, dirigeants, profil qualitatif validé), Valorisation (simulateur), Complétude (checklist en 15 points).
+- Sept grilles, une par secteur BRVM, avec leurs champs, ratios et méthodes de valorisation propres.
+- Provenance de chaque valeur (Sika, saisie, calcul, ajusté) ; « non renseigné » si la donnée manque, rien n'est inventé.
+- Sources : pages Société, cotation, Historiques et Événements de Sika Finance (lot dividendes) et saisie d'opérateurs dans `/admin`.
+
 ### Intelligence Artificielle & Sécurité
 - **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** ; les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
-- **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
+- **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`, `confirm:`, `admin:`, `qualitative:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
 - **En-têtes de sécurité** : Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy` et HSTS. Express les pose avec `helmet` (`lib/brvm/security-headers.ts`, CSP et HSTS en production seulement à cause du HMR de Vite) ; Vercel les déclare dans le bloc `headers` de `vercel.json`. Les deux listes sont maintenues séparément et vérifiées par `tests/security-headers.test.ts`. Aucun script inline n'est autorisé : le thème est appliqué avant le rendu par `public/theme-init.js`.
 
 ---
@@ -62,6 +68,9 @@ data/                                # Configuration de référence (brvm30-comp
 lib/brvm/                            # Logique métier (scrape, Redis, Gemini, process)
 lib/brvm/routes.ts                   # Table unique des routes de l'API (Express et Vercel)
 lib/brvm/types.ts                    # Types partagés serveur + front (import "@/lib/brvm/types")
+lib/brvm/fundamentals/               # Analyse fondamentale : ajustements, import Sika, grilles, saisie, ratios, valorisation, qualitatif, snapshot
+src/components/stock/                # Page /action/<SYMB>
+src/components/admin/                # Saisie opérateur de /admin
 src/                                 # Interface React + composants
 api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
@@ -72,11 +81,14 @@ server.ts                            # Serveur Express de développement & produ
 | Clé | Contenu | Écrite sous |
 |---|---|---|
 | `brvm:meta` | Composition (symbole, nom, pays, secteur), `compositionVersion`, `lastSync`, contrôle de la veille de composition | verrou global `brvm:syncing` |
-| `brvm:stock:<SYMB>` | Hash à deux champs : `quote` (cours, haut, bas, variation, secteur, source, date) et `dividends` (historique + date) | `quote` : verrou global ; `dividends` : verrou du titre `brvm:lock:stock:<SYMB>` |
+| `brvm:stock:<SYMB>` | Hash : `quote` (cours, haut, bas, variation, secteur, source, date), `dividends` (historique + date) et, pour l'analyse fondamentale, `market` (fiche Société, fourchette 1 an, volume moyen, bêta), `financials` (périodes, source de chaque champ, écarts Sika / saisie), `dividendEvents` (détachements), `qualitative` (profil validé) | `quote` : verrou global ; les autres champs : verrou du titre `brvm:lock:stock:<SYMB>` |
+| `brvm:corporate-actions` | Opérations sur titres (fractionnement, attribution gratuite : date, facteur, libellé) | verrou global |
+| `brvm:audit:<SYMB>` | Journal des saisies d'opérateur (liste, 500 entrées, la plus récente en tête) | — |
+| `brvm:qualitative-pending:<SYMB>` | Proposition IA de profil qualitatif en attente de validation, TTL 30 j | — |
 | `brvm:syncing` | Verrou global (cotations, composition, maintenance), TTL 90 s | — |
 | `brvm:description:v2:<SYMB.pays>` | Description sourcée `{ description, sources, generatedAt }`, TTL 30 j | — |
 
-Les deux champs d'un titre sont écrits séparément : une synchro des cotations et une synchro des dividendes du même titre ne peuvent plus s'écraser, et deux synchros de dividendes de titres différents ne s'attendent pas. Série, statut et dernier dividende sont recalculés à la lecture. Au premier accès après le déploiement du Sprint 3, l'ancien document unique `brvm:state` est migré vers ces clés puis supprimé ; les clés `brvm:stock:*` d'un titre sorti de l'indice sont supprimées à la confirmation de la nouvelle composition.
+Les deux champs d'un titre sont écrits séparément : une synchro des cotations et une synchro des dividendes du même titre ne peuvent plus s'écraser, et deux synchros de dividendes de titres différents ne s'attendent pas. Série, statut et dernier dividende sont recalculés à la lecture. Au premier accès après le déploiement du Sprint 3, l'ancien document unique `brvm:state` est migré vers ces clés puis supprimé ; à la confirmation d'une nouvelle composition, un titre sorti de l'indice perd ses données de marché et de dividendes, mais ses champs fondamentaux (saisies comprises) sont conservés pour le cas où il reviendrait.
 
 ---
 
@@ -162,7 +174,7 @@ npm run dev
 
 Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes sont configurées :
 - `0 1 * * *` (`/api/brvm30/sync`) : Synchronisation quotidienne des cotations.
-- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de **5 titres** : d'abord ceux qui n'ont encore aucun historique de dividendes, puis la suite du cycle (les 30 titres sont repassés en 6 jours au plus). Le lot cesse de lancer de nouveaux titres après 40 s : avec le délai de 15 s par page, il reste sous la limite de 60 s des fonctions Vercel.
+- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de **5 titres** : d'abord ceux qui n'ont encore aucun historique de dividendes, puis la suite du cycle (les 30 titres sont repassés en 6 jours au plus). Pour chaque titre, le lot lit la page cotation puis les pages Société, Historiques et Événements (≈ 4 s par titre mesurées le 03/12/2026). Il cesse de lancer de nouveaux titres après 40 s, et une page de plus n'est lancée que si elle peut finir avant 55 s : il reste sous la limite de 60 s des fonctions Vercel.
 
 Les deux routes existent aussi sur le serveur Express local (même table de routes) et se déclenchent à la main avec le jeton :
 
@@ -189,6 +201,12 @@ Après le premier déploiement du Sprint 3, supprimer une fois les descriptions 
 npm run cache:purge -- --legacy-descriptions
 ```
 
+Après le déploiement de l'analyse fondamentale, dans `/admin` (jeton opérateur) :
+
+1. saisir les opérations sur titres connues : **SNTS**, fractionnement 10 pour 1 au **26/10/2026** (facteur 10), et **BOAB**, attribution gratuite 1 pour 1 de 2024 (facteur 2, date à relever sur l'avis BRVM) ;
+2. recharger ces deux titres (bouton « Recharger » de leur fiche) pour rapprocher leurs détachements, puis consulter « Détachements à vérifier » ;
+3. préciser le périmètre (consolidés ou sociaux) des exercices importés de Sika au fil des saisies.
+
 En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
 
 ---
@@ -210,4 +228,4 @@ En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId`
 
 ## Avertissement
 
-Les données affichées et les analyses générées par l'IA sont fournies à titre informatif uniquement.
+Les données affichées, les analyses générées par l'IA et les résultats du simulateur de valorisation sont fournis à titre informatif uniquement ; ils ne constituent pas un conseil en investissement.
