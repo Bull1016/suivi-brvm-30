@@ -11,8 +11,8 @@ import {
   MarketSection,
   ProfileSection,
   RatiosSection,
-  ValuationSection,
 } from "./StockSections";
+import { ValuationSimulator } from "./ValuationSimulator";
 
 /** Sections of the page, in reading order (plan phase 5). */
 const SECTIONS = [
@@ -120,7 +120,7 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
             <RatiosSection data={data} />
             <DividendsSection data={data} />
             <ProfileSection data={data} />
-            <ValuationSection />
+            <ValuationSimulator data={data} />
             <CompletenessSection data={data} />
 
             <p className="text-ink/70">

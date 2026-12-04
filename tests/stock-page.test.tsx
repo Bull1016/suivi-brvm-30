@@ -141,8 +141,8 @@ describe("Stock page /action/<SYMB>", () => {
     const market = within(getByRole("region", { name: "Bourse" }));
     expect(market.getAllByText("non renseigné")).toHaveLength(8);
     expect(within(getByRole("region", { name: "Ratios" })).getByText(/ratios non renseignés/)).toBeTruthy();
-    // Only the sector is known (item 2 partial): 0,5 point out of 14.
-    expect(within(getByRole("region", { name: "Complétude" })).getByText("4 %")).toBeTruthy();
+    // Only the sector is known (item 2 partial): 0,5 point out of 15.
+    expect(within(getByRole("region", { name: "Complétude" })).getByText("3 %")).toBeTruthy();
   });
 
   it("shows a bank with its grid, Sika provenance, computed ratios and dividends to check", async () => {

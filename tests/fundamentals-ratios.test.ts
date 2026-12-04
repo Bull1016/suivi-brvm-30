@@ -148,10 +148,11 @@ describe("Ratios on real data (Sika company pages)", () => {
       12: "partial",
       13: "missing",
       14: "missing",
-      15: "later",
+      15: "partial",
     });
-    // 6 complete + 2 partial (0.5 each) over 14 counted items.
+    // 6 complete + 3 partial (0.5 each) over 15 items; PER and DDM computable, not EV/EBITDA nor DCF.
     expect(completeness.score).toBe(50);
+    expect(completeness.items[14].detail).toBe("2 méthode(s) de la grille calculable(s) sur 4 (simulateur).");
   });
 });
 

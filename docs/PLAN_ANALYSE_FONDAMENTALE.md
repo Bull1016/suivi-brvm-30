@@ -253,13 +253,15 @@ Contrôle visuel du 04/12/2026 (serveur local, SNTS rechargé depuis Sika) : pag
 4. [x] Rendu sans HTML brut (texte React échappé) ; liens de sources externes ouverts dans un nouvel onglet, aucune nouvelle origine CSP.
 5. [x] Tests avec Gemini simulé (`tests/qualitative.test.ts`, `tests/admin-fundamentals.test.tsx`) : lecture de la réponse, refus sans source, proposition invisible du public, publication corrigée, rejet, rate limit, jeton requis, erreur générique.
 
-### Phase 7 — Simulateur de valorisation (2 j)
-1. `lib/brvm/fundamentals/valuation.ts` : PER cible, P/B cible, DDM (Gordon), DCF (FCF actualisés + valeur terminale), EV/EBIT, EV/EBITDA (EV = capitalisation + dette financière − trésorerie).
-2. Méthodes proposées selon la grille (§3) ; hypothèses préremplies par grille (D6), modifiables, rien n'est stocké.
-3. Verdict ±10 % (D7) et écart en %.
-4. Garde-fous : taux d'actualisation ≤ croissance → message, pas de calcul.
-5. Mention : « Simulation à titre indicatif, pas un conseil en investissement ».
-6. Tests des formules contre des valeurs calculées à la main.
+### Phase 7 — Simulateur de valorisation (2 j) — faite le 04/12/2026
+1. [x] `lib/brvm/fundamentals/valuation.ts` : PER cible (BPA, ou RN / titres), P/B cible, DDM (Gordon : DPS × (1 + g) / (k − g)), DCF (FCF croissant à g sur l'horizon + valeur terminale, actualisés au coût des fonds propres, moins la dette nette), EV/EBIT, EV/EBITDA (multiple × agrégat − dette financière + trésorerie). Valeur d'entreprise au cours affichée (capitalisation + dette financière − trésorerie).
+2. [x] Méthodes proposées selon la grille (§3) ; hypothèses préremplies par grille (§10.5, D6), modifiables, bouton « valeurs par défaut », rien n'est stocké ni envoyé (`ValuationSimulator`, section Valorisation de `/action/<SYMB>`).
+3. [x] Verdict ±10 % (D7) et écart en % par méthode, plus une synthèse (moyenne des méthodes calculables).
+4. [x] Garde-fous : taux d'actualisation ≤ croissance → message, DDM et DCF non calculés ; BPA, dividende, FCF, EBITDA ou EBIT ≤ 0 → « non significatif » ; valeur des fonds propres négative → pas de verdict ; donnée manquante → « non renseigné » avec la liste.
+5. [x] Mention « Simulation à titre indicatif, pas un conseil en investissement ».
+6. [x] Tests des formules contre des valeurs calculées à la main (`tests/valuation.test.tsx`) et du composant. Le point 15 de la checklist (« Valorisation de l'action ») compte désormais les méthodes de la grille calculables avec les hypothèses par défaut.
+
+Contrôle visuel du 04/12/2026 (BOAB, cours local 9 000 FCFA) : PER 9 × 495,73 = 4 462 FCFA, Gordon 585 × 1,03 / 0,10 = 6 026 FCFA, P/B « non renseigné » faute de capitaux propres saisis.
 
 ### Phase 8 — Préparation du score (½ j)
 `fundamentalSnapshot(symbol)` : ratios normalisés, tendances, complétude, grille → entrée du futur modèle de score. Aucune note affichée en V1.

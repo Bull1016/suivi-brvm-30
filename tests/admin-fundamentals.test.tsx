@@ -6,8 +6,10 @@ import { parseAmountInput } from "../src/utils/adminApi";
 import { QualitativeReview } from "../src/components/admin/QualitativeReview";
 import type { FundamentalsResponse, StockData } from "../lib/brvm/types";
 
-// These forms render many fields: under a full parallel run the default 1 s wait is too short.
-configure({ asyncUtilTimeout: 5000 });
+// These forms render many fields: under a full parallel run the default waits (1 s per query,
+// 5 s per test) are too short.
+configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 const stock: StockData = {
   name: "Bank of Africa Bénin",

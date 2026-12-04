@@ -387,7 +387,7 @@ export interface FundamentalAnalysis {
   history: HistoryLine[];
   completeness: {
     items: CompletenessItem[];
-    /** Share of the checklist covered, in % (complete = 1, partial = 0.5, "later" items excluded). */
+    /** Share of the checklist covered, in % (complete = 1, partial = 0.5; "later" items, if any, excluded). */
     score: number;
   };
 }

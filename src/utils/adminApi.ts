@@ -30,9 +30,4 @@ export async function adminCall<T = Record<string, unknown>>(
   }
 }
 
-/** Parses an amount typed in French ("1 334 874", "22,5", "-3"): null when empty, NaN when invalid. */
-export function parseAmountInput(text: string): number | null {
-  const compact = text.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
-  if (compact === "") return null;
-  return /^-?\d+(\.\d+)?$/.test(compact) ? Number(compact) : Number.NaN;
-}
+export { parseAmountInput } from "./fundamentalsFormat";

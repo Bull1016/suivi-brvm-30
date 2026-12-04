@@ -22,6 +22,7 @@ import type {
   ServedFinancialPeriod,
 } from "../types.js";
 import { readPeriodField } from "./manual.js";
+import { defaultAssumptions, gridMethods, simulateValuation } from "./valuation.js";
 
 /** Inputs of one ratio computation: an annual period and the market data of the stock. */
 export type RatioContext = {
@@ -545,18 +546,30 @@ export function buildCompleteness(input: CompletenessInput): { items: Completene
       status: text(qualitative?.strategy.risks) ? "complete" : "missing",
       detail: "Profil qualitatif validé (phase 6).",
     },
-    {
-      id: 15,
-      label: "Valorisation de l'action",
-      priority: "indispensable",
-      status: "later",
-      detail: "Simulateur de valorisation (phase 7).",
-    },
+    valuationItem(input),
   ];
   const counted = items.filter((item) => item.status !== "later");
   const points = counted.reduce((sum, item) => sum + (item.status === "complete" ? 1 : item.status === "partial" ? 0.5 : 0), 0);
   const score = counted.length === 0 ? 0 : Math.round((points / counted.length) * 100);
   return { items, score };
+}
+
+/** Checklist item 15: methods of the grid computable with the default assumptions (phase 7). */
+function valuationItem(input: CompletenessInput): CompletenessItem {
+  const methods = gridMethods(input.grid);
+  const { results } = simulateValuation(
+    { price: input.price, sharesOutstanding: input.market?.sharesOutstanding ?? null, period: input.annual[0] ?? null },
+    defaultAssumptions(input.grid),
+    methods
+  );
+  const computed = results.filter((r) => r.value !== null && r.value > 0).length;
+  return {
+    id: 15,
+    label: "Valorisation de l'action",
+    priority: "indispensable",
+    status: computed === methods.length ? "complete" : computed > 0 ? "partial" : "missing",
+    detail: `${computed} méthode(s) de la grille calculable(s) sur ${methods.length} (simulateur).`,
+  };
 }
 
 /** Inputs of the analysis of one stock. */

@@ -416,13 +416,6 @@ export const ProfileSection: React.FC<{ data: FundamentalsResponse }> = ({ data 
   );
 };
 
-/** Section "Valorisation" (§8): simulator of phase 7. */
-export const ValuationSection: React.FC = () => (
-  <Section id="valorisation" title="Valorisation">
-    <p className="italic text-ink/70">Le simulateur de valorisation (PER, P/B, actualisation des dividendes, DCF, multiples) arrive dans une prochaine version.</p>
-  </Section>
-);
-
 const STATUS_LABELS: Record<CompletenessStatus, { text: string; style: string }> = {
   complete: { text: "Complet", style: "bg-emerald-100 text-emerald-900 border-emerald-700" },
   partial: { text: "Partiel", style: "bg-amber-100 text-amber-900 border-amber-700" },
@@ -436,7 +429,7 @@ export const CompletenessSection: React.FC<{ data: FundamentalsResponse }> = ({ 
   return (
     <Section id="completude" title="Complétude">
       <p>
-        <strong>{score} %</strong> de la checklist d'analyse est couvert (complet = 1, partiel = ½ ; les points à venir ne comptent pas).
+        <strong>{score} %</strong> de la checklist d'analyse est couvert (complet = 1 point, partiel = ½).
       </p>
       <div className="overflow-x-auto">
         <table className={TABLE}>
