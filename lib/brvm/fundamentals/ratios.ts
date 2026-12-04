@@ -375,7 +375,8 @@ const HISTORY_LINES: { id: string; label: string; unit: RatioUnit; path?: string
   { id: "equity", label: "Capitaux propres", unit: "MFCFA", path: "balance.equity" },
   { id: "financialDebt", label: "Dettes financières", unit: "MFCFA", path: "balance.financialDebt" },
   { id: "cash", label: "Trésorerie", unit: "MFCFA", path: "balance.cash" },
-  { id: "eps", label: "BPA", unit: "FCFA", path: "perShare.eps" },
+  // Same definition as the snapshot: stored EPS first, else net income / shares outstanding.
+  { id: "eps", label: "BPA", unit: "FCFA", ratio: "eps" },
   { id: "dps", label: "Dividende par action", unit: "FCFA", path: "perShare.dps" },
   { id: "roe", label: "ROE", unit: "%", ratio: "roe" },
 ];
@@ -412,7 +413,10 @@ export function buildHistory(periods: readonly ServedFinancialPeriod[], sharesOu
       const definition = RATIO_DEFINITIONS.find((d) => d.id === line.ratio);
       return { year: period.year, value: definition ? computeRatio(definition, { period, sharesOutstanding, price: null }).value : null };
     });
-    const growth = values.slice(1).map((v, index) => ({ year: v.year, value: growthRate(values[index].value, v.value) }));
+    // Year-on-year growth only between consecutive fiscal years; the CAGR keeps the real span.
+    const growth = values
+      .slice(1)
+      .map((v, index) => ({ year: v.year, value: v.year - values[index].year === 1 ? growthRate(values[index].value, v.value) : null }));
     return { id: line.id, label: line.label, unit: line.unit, values, growth, cagr: cagr(values) };
   });
 }

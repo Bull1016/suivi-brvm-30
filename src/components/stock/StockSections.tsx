@@ -4,6 +4,7 @@ import type {
   CompletenessStatus,
   FundamentalAnalysis,
   FundamentalsResponse,
+  PeriodKind,
   RatioValue,
   ServedFinancialPeriod,
 } from "@/lib/brvm/types";
@@ -152,10 +153,16 @@ const PeriodTable: React.FC<{ grid: string; periods: ServedFinancialPeriod[]; ca
   );
 };
 
+/** Chronological order of the interim periods within a year (FY is never interim). */
+const INTERIM_ORDER: Record<PeriodKind, number> = { Q1: 0, H1: 1, Q3: 2, "9M": 3, FY: 4 };
+
 /** Section "Finances" (§3, §5): annual accounts (5 latest) and interim periods. */
 export const FinancialsSection: React.FC<{ data: FundamentalsResponse }> = ({ data }) => {
   const annual = data.financials.filter((p) => p.period === "FY").sort((a, b) => a.year - b.year).slice(-5);
-  const interim = data.financials.filter((p) => p.period !== "FY").sort((a, b) => a.year - b.year || a.period.localeCompare(b.period)).slice(-4);
+  const interim = data.financials
+    .filter((p) => p.period !== "FY")
+    .sort((a, b) => a.year - b.year || INTERIM_ORDER[a.period] - INTERIM_ORDER[b.period])
+    .slice(-4);
   return (
     <Section id="finances" title="Finances">
       <p className="text-ink/80">Montants en millions de FCFA (MFCFA) ; montants par action en FCFA, sur la base actuelle des titres.</p>

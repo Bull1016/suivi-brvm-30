@@ -19,7 +19,6 @@ import { Section } from "./StockSections";
 const FIELDS: { key: keyof ValuationAssumptions; label: string; unit: string; methods: ValuationMethod[] }[] = [
   { key: "costOfEquity", label: "Taux d'actualisation (coût des fonds propres)", unit: "%", methods: ["ddm", "dcf"] },
   { key: "growth", label: "Croissance perpétuelle", unit: "%", methods: ["ddm", "dcf"] },
-  { key: "horizon", label: "Horizon du DCF", unit: "ans", methods: ["dcf"] },
   { key: "targetPer", label: "PER cible", unit: "x", methods: ["per"] },
   { key: "targetPb", label: "P/B cible", unit: "x", methods: ["pb"] },
   { key: "targetEvEbitda", label: "EV/EBITDA cible", unit: "x", methods: ["evEbitda"] },
@@ -57,7 +56,7 @@ export const ValuationSimulator: React.FC<{ data: FundamentalsResponse }> = ({ d
   const invalid: string[] = [];
   for (const f of fields) {
     const value = parseAmountInput(text[f.key] ?? "");
-    if (value === null || Number.isNaN(value) || value < 0 || (f.key === "horizon" && (value < 1 || value > 30))) invalid.push(f.label);
+    if (value === null || Number.isNaN(value) || value < 0) invalid.push(f.label);
     else parsed[f.key] = value;
   }
   const assumptions: ValuationAssumptions = { ...defaults, ...parsed };

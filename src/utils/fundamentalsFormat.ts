@@ -40,9 +40,11 @@ export const PROVENANCE_LABELS: Record<Provenance, string> = {
   adjusted: "Ajusté",
 };
 
-/** Parses an amount typed in French ("1 334 874", "22,5", "-3"): null when empty, NaN when invalid. */
+/** Parses an amount typed in French ("1 334 874", "22,5", "-3"): null when empty, NaN when invalid or not finite. */
 export function parseAmountInput(text: string): number | null {
   const compact = text.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
   if (compact === "") return null;
-  return /^-?\d+(\.\d+)?$/.test(compact) ? Number(compact) : Number.NaN;
+  if (!/^-?\d+(\.\d+)?$/.test(compact)) return Number.NaN;
+  const value = Number(compact);
+  return Number.isFinite(value) ? value : Number.NaN;
 }

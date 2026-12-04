@@ -12,7 +12,7 @@ import type {
   FinancialPeriod,
   PeriodKind,
 } from "../types.js";
-import { periodEndDate } from "./adjust.js";
+import { periodEndDate, shareBaseFactor } from "./adjust.js";
 import { gridFieldPaths } from "./grids.js";
 
 /** Accepted reporting periods. */
@@ -156,12 +156,17 @@ export type ManualApplication = { financials: FinancialPeriod[]; audit: AuditEnt
  * Applies a manual entry: each submitted field becomes "manual" (null clears it, so the Sika
  * import can fill it again), its discrepancy is dropped, and one journal entry is written
  * per change. Rejects an unbalanced balance sheet (tolerance 1 %).
+ *
+ * Confirming a Sika per-share amount (same value submitted) converts it from the current
+ * share base, where Sika serves it, to the base of the period, where manual amounts are
+ * stored, so that `adjustFinancialPeriod` does not divide it a second time (`actions`).
  */
 export function applyManualPeriod(
   existing: readonly FinancialPeriod[],
   input: ManualPeriodInput,
   symbol: string,
-  now: string
+  now: string,
+  actions: readonly CorporateAction[] = []
 ): Validation<ManualApplication> {
   const financials = existing.map((p) => structuredClone(p));
   let period = financials.find((p) => p.year === input.year && p.period === input.period);
@@ -183,13 +188,20 @@ export function applyManualPeriod(
 
   const sources = { ...period.fieldSources };
   const discrepancies = { ...period.discrepancies };
-  for (const [path, value] of Object.entries(input.values)) {
+  const factor = shareBaseFactor(symbol, periodEndDate(input.year, input.period), actions);
+  for (const [path, submitted] of Object.entries(input.values)) {
     const before = readPeriodField(period, path);
     const wasManual = sources[path] === "manual";
-    if (before === value && (value === null || wasManual)) continue;
-    if (before === value) {
+    if (before === submitted && (submitted === null || wasManual)) continue;
+    let value = submitted;
+    if (before === submitted) {
       // Same value as the Sika import: the operator confirms it, only its source changes.
       log(`${path}#source`, sources[path] ?? null, "manual");
+      if (path.startsWith("perShare.") && value !== null && factor !== 1) {
+        // Sika per-share amounts are on the current share base; manual ones on the period's.
+        value = Math.round(value * factor * 100) / 100;
+        log(path, before, value);
+      }
     } else {
       log(path, before, value);
     }
@@ -232,8 +244,16 @@ function isCalendarDate(date: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
-/** Validates an add or remove request for a stock of the composition (`symbols`). */
-export function validateCorporateActionRequest(body: unknown, symbols: readonly string[]): Validation<CorporateActionRequest> {
+/**
+ * Validates an add or remove request for a stock of the composition (`symbols`). An action
+ * is only added once effective (date ≤ `today`, ISO): the price is still on the old share
+ * base before, so a future action would distort every current-base amount.
+ */
+export function validateCorporateActionRequest(
+  body: unknown,
+  symbols: readonly string[],
+  today?: string
+): Validation<CorporateActionRequest> {
   if (!isRecord(body)) return { ok: false, message: "Requête invalide." };
   const symbol = typeof body.symbol === "string" ? body.symbol.trim().toUpperCase() : "";
   if (!symbols.includes(symbol)) return { ok: false, message: "Titre inconnu dans l'indice BRVM 30." };
@@ -241,6 +261,9 @@ export function validateCorporateActionRequest(body: unknown, symbols: readonly 
   if (!isCalendarDate(date)) return { ok: false, message: "Date invalide (AAAA-MM-JJ)." };
   if (body.kind === "remove") return { ok: true, value: { kind: "remove", symbol, date } };
   if (body.kind !== "add") return { ok: false, message: "Action inconnue." };
+  if (today !== undefined && date > today) {
+    return { ok: false, message: "Date d'effet future : enregistrez l'opération une fois effective." };
+  }
   const factor = body.factor;
   if (typeof factor !== "number" || !Number.isFinite(factor) || factor <= 0 || factor === 1 || factor > 1000) {
     return { ok: false, message: "Facteur invalide : nombre positif différent de 1 (10 pour un fractionnement 10 pour 1)." };

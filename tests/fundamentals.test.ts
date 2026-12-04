@@ -41,6 +41,15 @@ const fakeRedis = vi.hoisted(() => {
         data.set(key, { ...hash, ...structuredClone(fields) });
         return Object.keys(fields).length;
       }
+      async hdel(key: string, ...fields: string[]) {
+        const hash = { ...((data.get(key) as Record<string, unknown> | undefined) ?? {}) };
+        const removed = fields.filter((field) => field in hash).length;
+        for (const field of fields) delete hash[field];
+        // Redis deletes a hash once its last field is removed.
+        if (Object.keys(hash).length === 0) data.delete(key);
+        else data.set(key, hash);
+        return removed;
+      }
       async hgetall(key: string) {
         return data.has(key) ? structuredClone(data.get(key)) : null;
       }
@@ -60,9 +69,13 @@ const fakeRedis = vi.hoisted(() => {
         const list = (data.get(key) as unknown[] | undefined) ?? [];
         return structuredClone(list.slice(start, stop + 1));
       }
+      multi() {
+        return this.pipeline();
+      }
       pipeline() {
         const calls: (() => Promise<unknown>)[] = [];
         const pipeline = {
+          set: (key: string, value: unknown) => (calls.push(() => this.set(key, value)), pipeline),
           hset: (key: string, fields: Record<string, unknown>) => (calls.push(() => this.hset(key, fields)), pipeline),
           hgetall: (key: string) => (calls.push(() => this.hgetall(key)), pipeline),
           lpush: (key: string, ...values: unknown[]) => (calls.push(() => this.lpush(key, ...values)), pipeline),

@@ -129,6 +129,15 @@ describe("Sika fundamental parsers on real captures (tests/fixtures)", () => {
     });
     expect(parseEventsPage(fixture("sika-historiques-SNTS.html"))).toBeNull();
   });
+
+  it("returns null when a detachment row cannot be read, [] when the table lists none", () => {
+    const page = (rows: string) =>
+      `<table id="tblev"><tr><th>Date</th><th>Evénement</th><th>Commentaires</th></tr>${rows}</table>`;
+    const unreadable = "<tr><td>Du 22/05/2026 au 26/05/2026</td><td>Détachement du dividende</td><td>Montant : -</td></tr>";
+    const other = "<tr><td>29/10/2026</td><td>Résultat 3ème trimestre</td><td></td></tr>";
+    expect(parseEventsPage(page(unreadable + other))).toBeNull();
+    expect(parseEventsPage(page(other))).toEqual([]);
+  });
 });
 
 describe("Block checks", () => {

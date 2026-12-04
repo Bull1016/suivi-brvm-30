@@ -303,7 +303,7 @@ Chaque PR : `npm run lint && npm test && npm run build` verts, tests sans résea
 
 **Actions opérateur après déploiement** (dans `/admin`, jeton opérateur) :
 1. saisir les opérations sur titres : SNTS, fractionnement 10 pour 1 au 26/10/2026 (facteur 10) ; BOAB, attribution gratuite 1 pour 1 de 2024 (facteur 2, date à relever sur l'avis BRVM, §10.4) ;
-2. recharger SNTS et BOAB, puis traiter les « Détachements à vérifier » restants (BOAB 2022 et 2023) ;
+2. recharger SNTS et BOAB, puis contrôler les « Détachements à vérifier ». Résultat attendu : SNTS n'en a plus aucun ; BOAB garde 2022 et 2023, **laissés signalés volontairement** (§10.4, constat 2 : l'écart avec la page cotation n'est pas expliqué par le seul facteur 2, et aucune action `/admin` ne marque un détachement comme vérifié, car chaque rechargement recalcule ce signalement). L'étape est terminée quand la liste de BOAB ne contient que 2022 et 2023 ; tout autre détachement signalé indique une opération sur titres manquante ou mal datée (étape 1) ;
 3. archiver dans `docs/` l'avis BRVM du fractionnement SNTS ;
 4. préciser le périmètre des exercices importés de Sika au fil des saisies (`unknown` → consolidés ou sociaux).
 
@@ -396,4 +396,4 @@ Hypothèses : taux sans risque ≈ 6,5 % (emprunts d'État UEMOA à 5–7 ans), 
 | Industriels | 14 % | 3 % | — | 10 | — | 5 | 7 |
 | Énergie | 13 % | 2 % | — | 10 | — | — | 7 |
 
-Le DCF utilise le coût des fonds propres comme taux d'actualisation en V1 (pas de WACC : la structure de la dette n'est pas saisie partout). Garde-fou de la phase 7 : g < taux d'actualisation, sinon pas de calcul.
+Le DCF utilise le coût des fonds propres comme taux d'actualisation en V1 (pas de WACC : la structure de la dette n'est pas saisie partout). Garde-fou de la phase 7 : g < taux d'actualisation, sinon pas de calcul. Avec un seul taux de croissance pour la période explicite et la valeur terminale, l'horizon n'a aucun effet sur la valeur (elle vaut FCF × (1 + g) / (k − g)) : il reste à 5 ans dans les valeurs par défaut et n'est pas proposé au visiteur.

@@ -27,16 +27,23 @@ export const AdminFundamentals: React.FC<Props> = ({ stocks, token }) => {
   const [journalMessage, setJournalMessage] = React.useState<string | null>(null);
   const sorted = React.useMemo(() => [...stocks].sort((a, b) => a.symbol.localeCompare(b.symbol)), [stocks]);
 
+  /** Latest journal request; an older answer (other stock or superseded request) is ignored. */
+  const journalRequest = React.useRef({ symbol: "", version: 0 });
+
   React.useEffect(() => {
+    journalRequest.current = { symbol, version: journalRequest.current.version + 1 };
     setJournal(null);
     setJournalMessage(null);
   }, [symbol]);
 
   const loadJournal = async () => {
+    const request = { symbol, version: journalRequest.current.version + 1 };
+    journalRequest.current = request;
     setJournalMessage(null);
-    const result = await adminCall<{ entries: AuditEntry[] }>(`/api/brvm30/audit/${encodeURIComponent(symbol)}`, token, {
+    const result = await adminCall<{ entries: AuditEntry[] }>(`/api/brvm30/audit/${encodeURIComponent(request.symbol)}`, token, {
       fallback: "Journal indisponible.",
     });
+    if (journalRequest.current !== request) return;
     if (result.ok && result.body) setJournal(result.body.entries);
     else setJournalMessage(result.message);
   };

@@ -33,6 +33,15 @@ function initialValue(period: ServedFinancialPeriod | undefined, path: string): 
   return value === null || value === undefined ? "" : String(value).replace(".", ",");
 }
 
+/**
+ * Manual amount of a discrepancy on the share base of the Sika amount: manual per-share
+ * amounts are stored on the base of their period, Sika ones on the current base (D12).
+ */
+function manualOnSikaBase(period: ServedFinancialPeriod | undefined, path: string, manual: number): number {
+  if (!period || !path.startsWith("perShare.") || period.perShareAdjustment === 1) return manual;
+  return Math.round((manual / period.perShareAdjustment) * 100) / 100;
+}
+
 type Props = {
   symbol: string;
   grid: string;
@@ -58,21 +67,37 @@ export const PeriodEditor: React.FC<Props> = ({ symbol, grid, financials, token,
   const [isSaving, setIsSaving] = React.useState(false);
   const [message, setMessage] = React.useState<{ text: string; ok: boolean } | null>(null);
   const groups = React.useMemo(() => gridFieldGroups(grid), [grid]);
+  /** Period just saved, kept selected while the refreshed list does not hold it yet. */
+  const justSaved = React.useRef<string | null>(null);
+  /** Stock and period whose values fill the form, to tell a refresh from a period change. */
+  const shownKey = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (selected !== "new" && !financials.some((p) => periodKey(p) === selected)) {
-      setSelected(financials[0] ? periodKey(financials[0]) : "new");
+    if (selected === "new" || financials.some((p) => periodKey(p) === selected)) {
+      if (justSaved.current === selected) justSaved.current = null;
+      return;
     }
+    if (justSaved.current === selected) return;
+    setSelected(financials[0] ? periodKey(financials[0]) : "new");
   }, [financials, selected]);
 
   React.useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const group of groups) for (const f of group.fields) next[f.path] = initialValue(current, f.path);
-    setValues(next);
+    const key = `${symbol}:${current ? periodKey(current) : "new"}`;
+    const refresh = shownKey.current === key;
+    shownKey.current = key;
+    // A refresh of the same period (e.g. after a corporate action) keeps the fields being edited.
+    setValues((previous) => {
+      const next: Record<string, string> = {};
+      for (const group of groups) {
+        for (const f of group.fields) next[f.path] = refresh && edited.has(f.path) ? previous[f.path] ?? "" : initialValue(current, f.path);
+      }
+      return next;
+    });
+    if (refresh) return;
     setEdited(new Set());
     setScope(current && current.scope !== "unknown" ? current.scope : "");
     setDocumentUrl(current?.documentUrl ?? "");
-  }, [current, groups]);
+  }, [symbol, current, groups, edited]);
 
   const onChange = (path: string, text: string) => {
     setValues((v) => ({ ...v, [path]: text }));
@@ -101,6 +126,9 @@ export const PeriodEditor: React.FC<Props> = ({ symbol, grid, financials, token,
     setIsSaving(false);
     setMessage({ text: result.message, ok: result.ok });
     if (result.ok) {
+      // Saved: the refreshed values replace the form, and the period stays selected.
+      setEdited(new Set());
+      justSaved.current = `${year}-${period}`;
       setSelected(`${year}-${period}`);
       onSaved();
     }
@@ -206,7 +234,7 @@ export const PeriodEditor: React.FC<Props> = ({ symbol, grid, financials, token,
                   />
                   {gap && (
                     <span role="note" className="text-amber-800">
-                      Écart Sika : {String(gap.sika).replace(".", ",")} (saisie : {String(gap.manual).replace(".", ",")})
+                      Écart Sika : {String(gap.sika).replace(".", ",")} (saisie : {String(manualOnSikaBase(current, f.path, gap.manual)).replace(".", ",")})
                     </span>
                   )}
                 </div>

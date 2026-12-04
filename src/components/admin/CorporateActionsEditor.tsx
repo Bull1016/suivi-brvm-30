@@ -89,20 +89,21 @@ export const CorporateActionsEditor: React.FC<Props> = ({ symbol, actions, token
       <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
         <label className="flex flex-col gap-1">
           <span>Date d'effet (1re séance sur la nouvelle base)</span>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-11 bg-white border-2 border-ink px-2" />
+          <input type="date" value={date} disabled={isSaving} onChange={(e) => setDate(e.target.value)} className="h-11 bg-white border-2 border-ink px-2" />
         </label>
         <label className="flex flex-col gap-1">
           <span>Facteur (10 pour un fractionnement 10 pour 1)</span>
           <input
             inputMode="decimal"
             value={factor}
+            disabled={isSaving}
             onChange={(e) => setFactor(e.target.value)}
             className="h-11 w-28 bg-white border-2 border-ink px-2"
           />
         </label>
         <label className="flex flex-col gap-1 flex-1">
           <span>Libellé</span>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} className="h-11 bg-white border-2 border-ink px-2" />
+          <input value={label} disabled={isSaving} onChange={(e) => setLabel(e.target.value)} className="h-11 bg-white border-2 border-ink px-2" />
         </label>
         <button
           type="button"

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseCompanyPage } from "../lib/brvm/scrape";
 import { mergeSikaFinancials } from "../lib/brvm/fundamentals/import";
 import { adjustFinancialPeriod } from "../lib/brvm/fundamentals/adjust";
-import { analyzeFundamentals, cagr, computeRatios, gridRatioIds, growthRate } from "../lib/brvm/fundamentals/ratios";
+import { analyzeFundamentals, buildHistory, cagr, computeRatios, gridRatioIds, growthRate } from "../lib/brvm/fundamentals/ratios";
 import type { MarketProfile, RatioValue, ServedFinancialPeriod } from "../lib/brvm/types";
 
 const NOW = "2026-12-03T02:00:00.000Z";
@@ -212,5 +212,25 @@ describe("Edge cases", () => {
     expect(gridRatioIds("Services Publics").slice(0, 3)).toEqual(["ebitdaMargin", "fcf", "collectionPeriod"]);
     expect(gridRatioIds("Énergie")).toContain("payout");
     expect(new Set(gridRatioIds("Industriels")).size).toBe(gridRatioIds("Industriels").length);
+  });
+});
+
+describe("5-year history", () => {
+  it("computes a yearly growth only between consecutive fiscal years, the CAGR on the real span", () => {
+    const history = buildHistory([period(2021, { "income.revenue": 100 }), period(2023, { "income.revenue": 121 }), period(2024, { "income.revenue": 133.1 })], null);
+    const revenue = history.find((l) => l.id === "revenue");
+    expect(revenue?.growth).toEqual([
+      { year: 2023, value: null },
+      { year: 2024, value: 10 },
+    ]);
+    expect(revenue?.cagr.value).toBeCloseTo(10, 1);
+  });
+
+  it("uses the same EPS as the snapshot: stored first, else net income / shares", () => {
+    const history = buildHistory([period(2024, { "income.netIncome": 500 }), period(2025, { "income.netIncome": 600, "perShare.eps": 700 })], 1_000_000);
+    expect(history.find((l) => l.id === "eps")?.values).toEqual([
+      { year: 2024, value: 500 },
+      { year: 2025, value: 700 },
+    ]);
   });
 });

@@ -7,7 +7,9 @@
  * - P/B: target P/B × book value per share (equity / shares);
  * - DDM (Gordon): DPS × (1 + g) / (k − g);
  * - DCF: FCF grown at g over the horizon, plus a terminal value FCF_N × (1 + g) / (k − g),
- *   discounted at k (cost of equity: no WACC in V1), minus net debt;
+ *   discounted at k (cost of equity: no WACC in V1), minus net debt. With a single growth
+ *   rate the result does not depend on the horizon (it equals FCF × (1 + g) / (k − g)), so
+ *   the horizon is a fixed default, not an assumption offered to the visitor;
  * - EV/EBITDA and EV/EBIT: target multiple × EBITDA (or operating income), minus net debt.
  * Net debt = financial debt − cash. EV (market) = market cap + financial debt − cash.
  */
@@ -178,10 +180,13 @@ export function valueWith(method: ValuationMethod, input: ValuationInput, a: Val
   switch (method) {
     case "per": {
       const stored = period ? readPeriodField(period, "perShare.eps") : null;
-      const netIncome = stored === null && period ? readPeriodField(period, "income.netIncome") : null;
+      const netIncome = period ? readPeriodField(period, "income.netIncome") : null;
       const eps = stored ?? (netIncome !== null && shares !== null ? (netIncome * 1_000_000) / shares : null);
       if (eps === null) missing.push("BPA");
-      outcome = eps === null ? null : eps <= 0 ? { note: "non significatif (BPA ≤ 0)" } : a.targetPer * eps;
+      // Same eligibility as the market PER ratio: a loss makes the PER not meaningful, even
+      // when a positive EPS is stored alongside it.
+      const loss = (netIncome !== null && netIncome <= 0) || (eps !== null && eps <= 0);
+      outcome = loss ? { note: "non significatif (résultat net ou BPA ≤ 0)" } : eps === null ? null : a.targetPer * eps;
       break;
     }
     case "pb": {
@@ -224,7 +229,13 @@ export function valueWith(method: ValuationMethod, input: ValuationInput, a: Val
     return { ...base, value: null, gapPct: null, verdict: null, missing: [...new Set(missing)] };
   }
   const value = roundValue(outcome);
-  if (value <= 0) return { ...base, value, gapPct: null, verdict: null, missing: [], note: "valeur négative : dette nette supérieure à la valeur d'entreprise" };
+  if (value <= 0) {
+    // Only an EV-based value turns negative through the debt adjustment; a nil value of the
+    // other methods comes from a nil assumption (target multiple at 0).
+    const fromDebt = value < 0 && (method === "dcf" || method === "evEbitda" || method === "evEbit");
+    const note = fromDebt ? "valeur négative : dette nette supérieure à la valeur d'entreprise" : "non significatif (valeur estimée nulle)";
+    return { ...base, value, gapPct: null, verdict: null, missing: [], note };
+  }
   const verdict = input.price !== null && input.price > 0 ? verdictFor(value, input.price) : null;
   return { ...base, value, gapPct: verdict?.gapPct ?? null, verdict: verdict?.verdict ?? null, missing: input.price === null ? ["cours"] : [] };
 }

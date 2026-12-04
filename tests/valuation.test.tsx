@@ -62,6 +62,17 @@ describe("Valuation formulas, checked by hand (plan phase 7)", () => {
     expect(r.verdict).toBeNull();
   });
 
+  it("PER: not meaningful when the net income is a loss, even with a positive stored EPS", () => {
+    const r = valueWith("per", { price: 4100, sharesOutstanding: 1e9, period: period({ "perShare.eps": 400, "income.netIncome": -50 }) }, BASE);
+    expect(r).toMatchObject({ value: null, note: expect.stringMatching(/non significatif/) });
+  });
+
+  it("a nil target multiple is not blamed on the net debt", () => {
+    const r = valueWith("pb", { price: 3000, sharesOutstanding: 20_000_000, period: period({ "balance.equity": 40_000 }) }, { ...BASE, targetPb: 0 });
+    expect(r.note).toMatch(/valeur estimée nulle/);
+    expect(r.note).not.toMatch(/dette/);
+  });
+
   it("P/B: target P/B × equity per share", () => {
     // 40 000 MFCFA / 20 000 000 shares = 2 000 FCFA; × 1,5.
     const r = valueWith("pb", { price: 3000, sharesOutstanding: 20_000_000, period: period({ "balance.equity": 40_000 }) }, { ...BASE, targetPb: 1.5 });
@@ -192,9 +203,9 @@ describe("Simulator on the stock page", () => {
     expect((getByLabelText(/PER cible/) as HTMLInputElement).value).toBe("9");
   });
 
-  it("shows the DCF horizon for telecoms and missing inputs instead of values", () => {
-    const { getByLabelText, getByRole } = render(<ValuationSimulator data={served("Télécommunications", period({}), null)} />);
-    expect((getByLabelText(/Horizon du DCF/) as HTMLInputElement).value).toBe("5");
+  it("does not offer the DCF horizon (no effect with one growth rate) and shows missing inputs", () => {
+    const { queryByLabelText, getByRole } = render(<ValuationSimulator data={served("Télécommunications", period({}), null)} />);
+    expect(queryByLabelText(/Horizon du DCF/)).toBeNull();
     const dcfRow = within(getByRole("table")).getByRole("rowheader", { name: /DCF/ }).closest("tr") as HTMLElement;
     expect(dcfRow.textContent).toMatch(/non renseigné \(manque : flux d'exploitation/);
   });

@@ -332,6 +332,9 @@ type StockRecord = { quote?: StoredQuote; dividends?: StoredDividends } & StockF
 /** Fundamental fields of a stock record (docs/PLAN_ANALYSE_FONDAMENTALE.md §4.2). */
 const FUNDAMENTAL_FIELDS = ["market", "financials", "dividendEvents", "qualitative"] as const satisfies readonly (keyof StockFundamentalsRecord)[];
 
+/** Market fields of a stock record, deleted when the stock leaves the composition. */
+const MARKET_FIELDS = ["quote", "dividends"] as const satisfies readonly (keyof StockRecord)[];
+
 /** Content of brvm:meta: everything in BrvmState except the per-stock data. */
 type StoredMeta = Omit<BrvmState, "stocks"> & { composition: CompositionEntry[] };
 
@@ -399,19 +402,19 @@ async function writeRecordFields(fields: { symbol: string; record: StockRecord }
 /**
  * Retires the record of a stock that left the composition: market data and dividends are
  * deleted, while fundamental fields (manual entries, plan phase 3) are kept so that they
- * are found again if the stock re-enters the index. Caller holds the stock lock.
+ * are found again if the stock re-enters the index. Only the market fields are removed
+ * (HDEL), so a failure can never lose the kept fields. Caller holds the stock lock.
  */
 async function retireRecord(symbol: string): Promise<void> {
-  const record = (await readRecords([symbol])).get(symbol);
+  const redis = getRedis();
+  if (redis) {
+    await redis.hdel(stockKey(symbol), ...MARKET_FIELDS);
+    return;
+  }
+  const record = memoryRecords.get(symbol);
   const kept: StockRecord = {};
   for (const field of FUNDAMENTAL_FIELDS) {
     if (record?.[field] !== undefined) (kept as Record<string, unknown>)[field] = record[field];
-  }
-  const redis = getRedis();
-  if (redis) {
-    await redis.del(stockKey(symbol));
-    if (Object.keys(kept).length > 0) await redis.hset(stockKey(symbol), kept as Record<string, unknown>);
-    return;
   }
   if (Object.keys(kept).length > 0) memoryRecords.set(symbol, structuredClone(kept));
   else memoryRecords.delete(symbol);
@@ -631,7 +634,11 @@ export async function getStockFundamentals(symbol: string): Promise<StockFundame
  * Must run inside withStockLock for that symbol. Returns false, without writing, when the
  * stock is not in the composition.
  */
-export async function saveStockFundamentals(symbol: string, update: StockFundamentalsRecord): Promise<boolean> {
+export async function saveStockFundamentals(
+  symbol: string,
+  update: StockFundamentalsRecord,
+  audit: AuditEntry[] = []
+): Promise<boolean> {
   if (!stockLockContext.getStore()?.has(symbol)) {
     throw new Error(`saveStockFundamentals must be called inside withStockLock("${symbol}").`);
   }
@@ -641,8 +648,18 @@ export async function saveStockFundamentals(symbol: string, update: StockFundame
   for (const field of FUNDAMENTAL_FIELDS) {
     if (update[field] !== undefined) (record as Record<string, unknown>)[field] = update[field];
   }
-  if (Object.keys(record).length === 0) return true;
-  await writeRecordFields([{ symbol, record }]);
+  if (Object.keys(record).length === 0 && audit.length === 0) return true;
+  const redis = getRedis();
+  if (redis) {
+    // One transaction: a change is never saved without its journal entries (D18).
+    const tx = redis.multi();
+    if (Object.keys(record).length > 0) tx.hset(stockKey(symbol), record as Record<string, unknown>);
+    queueAuditEntries(tx, symbol, audit);
+    await tx.exec();
+    return true;
+  }
+  if (Object.keys(record).length > 0) await writeRecordFields([{ symbol, record }]);
+  await appendAuditEntries(symbol, audit);
   return true;
 }
 
@@ -655,17 +672,27 @@ export async function getCorporateActions(): Promise<CorporateAction[]> {
   return structuredClone(memoryCorporateActions);
 }
 
-/** Replaces the corporate actions list. Must run inside withStateLock (single writer). */
-export async function saveCorporateActions(actions: CorporateAction[]): Promise<void> {
+/**
+ * Replaces the corporate actions list, with the journal entries of the change on `symbol`
+ * in the same transaction (D18). Must run inside withStateLock (single writer).
+ */
+export async function saveCorporateActions(
+  actions: CorporateAction[],
+  journal?: { symbol: string; entries: AuditEntry[] }
+): Promise<void> {
   if (!lockContext.getStore()) {
     throw new Error("saveCorporateActions must be called inside withStateLock.");
   }
   const redis = getRedis();
   if (redis) {
-    await redis.set(KEY_CORPORATE_ACTIONS, actions);
+    const tx = redis.multi();
+    tx.set(KEY_CORPORATE_ACTIONS, actions);
+    if (journal) queueAuditEntries(tx, journal.symbol, journal.entries);
+    await tx.exec();
     return;
   }
   memoryCorporateActions = structuredClone(actions);
+  if (journal) await appendAuditEntries(journal.symbol, journal.entries);
 }
 
 const memoryAudit = new Map<string, AuditEntry[]>();
@@ -673,6 +700,14 @@ const memoryAudit = new Map<string, AuditEntry[]>();
 /** Redis key of the admin journal of one stock. */
 export function auditKey(symbol: string): string {
   return `${KEY_AUDIT_PREFIX}${symbol}`;
+}
+
+/** Queues the journal writes of `entries` on a Redis pipeline or transaction. */
+function queueAuditEntries(tx: ReturnType<Redis["multi"]>, symbol: string, entries: AuditEntry[]): void {
+  if (entries.length === 0) return;
+  // LPUSH puts each value at the head in turn: pushing in chronological order leaves the newest first.
+  tx.lpush(auditKey(symbol), ...entries);
+  tx.ltrim(auditKey(symbol), 0, AUDIT_LOG_MAX_ENTRIES - 1);
 }
 
 /** Prepends entries to a stock journal, keeping the latest AUDIT_LOG_MAX_ENTRIES (D18). */
@@ -683,9 +718,7 @@ export async function appendAuditEntries(symbol: string, entries: AuditEntry[]):
   const redis = getRedis();
   if (redis) {
     const pipeline = redis.pipeline();
-    // LPUSH puts each value at the head in turn: pushing in chronological order leaves the newest first.
-    pipeline.lpush(auditKey(symbol), ...entries);
-    pipeline.ltrim(auditKey(symbol), 0, AUDIT_LOG_MAX_ENTRIES - 1);
+    queueAuditEntries(pipeline, symbol, entries);
     await pipeline.exec();
     return;
   }

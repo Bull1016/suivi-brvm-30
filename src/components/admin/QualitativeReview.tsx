@@ -33,14 +33,19 @@ function toForm(profile: QualitativeProfile): Record<string, string> {
   return values;
 }
 
-/** Profile content from the form; years are sent as numbers, empty texts as null. */
+/**
+ * Profile content from the form; years are sent as numbers, empty texts as null. A year that
+ * is not a whole number in full ("2020abc", "1999,5") is reported in `invalid`.
+ */
 function fromForm(values: Record<string, string>) {
   const profile: { identity: Record<string, unknown>; strategy: Record<string, unknown> } = { identity: {}, strategy: {} };
+  const invalid: string[] = [];
   for (const f of FIELDS) {
     const text = (values[`${f.block}.${f.key}`] ?? "").trim();
-    profile[f.block][f.key] = text === "" ? null : f.year ? Number.parseInt(text, 10) : text;
+    if (text !== "" && f.year && !/^\d{1,4}$/.test(text)) invalid.push(f.label);
+    profile[f.block][f.key] = text === "" ? null : f.year ? Number(text) : text;
   }
-  return profile;
+  return { profile, invalid };
 }
 
 /**
@@ -90,6 +95,15 @@ export const QualitativeReview: React.FC<{ symbol: string; token: string; onPubl
       if (body.action === "validate") onPublished();
       await load(true);
     }
+  };
+
+  const validate = () => {
+    const { profile, invalid } = fromForm(values);
+    if (invalid.length > 0) {
+      setMessage({ text: `Année invalide (nombre entier attendu) : ${invalid.join(", ")}.`, ok: false });
+      return;
+    }
+    void act({ action: "validate", profile, sourceUris: [...kept] }, "Validation refusée.");
   };
 
   const pending = review?.pending ?? null;
@@ -190,7 +204,7 @@ export const QualitativeReview: React.FC<{ symbol: string; token: string; onPubl
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => act({ action: "validate", profile: fromForm(values), sourceUris: [...kept] }, "Validation refusée.")}
+              onClick={validate}
               disabled={disabled || kept.size === 0}
               className="h-11 px-3.5 bg-ink text-paper border-2 border-ink font-bold uppercase inline-flex items-center gap-2 disabled:opacity-50"
             >

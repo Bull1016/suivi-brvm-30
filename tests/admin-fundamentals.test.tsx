@@ -79,6 +79,7 @@ describe("parseAmountInput", () => {
     expect(parseAmountInput("22,5")).toBe(22.5);
     expect(parseAmountInput("")).toBeNull();
     expect(parseAmountInput("12a")).toBeNaN();
+    expect(parseAmountInput("9".repeat(400))).toBeNaN();
   });
 });
 
@@ -147,6 +148,9 @@ describe("Admin fundamentals entry (plan phase 3)", () => {
     fireEvent.change(getByLabelText("Titre"), { target: { value: "BOAB" } });
     const section = await findByRole("region", { name: "Opérations sur titres" });
     const scoped = within(section);
+    // An unsaved edit of the period form must survive the refresh that follows the action.
+    await waitFor(() => expect((getByLabelText(/Produit net bancaire/) as HTMLInputElement).value).toBe("51274"));
+    fireEvent.change(getByLabelText(/Coût du risque/), { target: { value: "123" } });
     fireEvent.change(scoped.getByLabelText(/Date d'effet/), { target: { value: "2024-11-01" } });
     fireEvent.change(scoped.getByLabelText(/Facteur/), { target: { value: "2" } });
     fireEvent.change(scoped.getByLabelText("Libellé"), { target: { value: "Attribution gratuite 1 pour 1" } });
@@ -160,6 +164,35 @@ describe("Admin fundamentals entry (plan phase 3)", () => {
       factor: 2,
       label: "Attribution gratuite 1 pour 1",
     });
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === "/api/brvm30/fundamentals/BOAB")).toHaveLength(2));
+    expect((getByLabelText(/Coût du risque/) as HTMLInputElement).value).toBe("123");
+  });
+
+  it("keeps a newly created period selected once the refreshed list holds it", async () => {
+    let created = false;
+    const withNew: FundamentalsResponse = {
+      ...fundamentals,
+      financials: [...fundamentals.financials, { ...fundamentals.financials[0], year: 2024, scope: "consolidated" }],
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        created = true;
+        return new Response(JSON.stringify({ success: true, message: "1 modification(s) enregistrée(s)." }), { status: 200 });
+      }
+      if (url === "/api/brvm30/fundamentals/BOAB") return new Response(JSON.stringify(created ? withNew : fundamentals), { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { getByLabelText, getByRole, findByText } = render(<AdminFundamentals stocks={[stock]} token="secret-token" />);
+    fireEvent.change(getByLabelText("Titre"), { target: { value: "BOAB" } });
+    await waitFor(() => expect((getByLabelText(/Produit net bancaire/) as HTMLInputElement).value).toBe("51274"));
+    fireEvent.change(getByLabelText("Période"), { target: { value: "new" } });
+    fireEvent.change(getByLabelText("Exercice"), { target: { value: "2024" } });
+    fireEvent.change(getByLabelText("Périmètre"), { target: { value: "consolidated" } });
+    fireEvent.change(getByLabelText(/Coût du risque/), { target: { value: "10" } });
+    fireEvent.click(getByRole("button", { name: /Enregistrer la période/ }));
+    expect(await findByText("1 modification(s) enregistrée(s).")).toBeTruthy();
+    await waitFor(() => expect((getByLabelText("Période") as HTMLSelectElement).value).toBe("2024-FY"));
   });
 });
 

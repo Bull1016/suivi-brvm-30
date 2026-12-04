@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdapterRequest } from "../lib/brvm/adapters";
 import { gridFieldGroups, gridFieldPaths } from "../lib/brvm/fundamentals/grids";
+import { adjustFinancialPeriod } from "../lib/brvm/fundamentals/adjust";
 import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "../lib/brvm/fundamentals/manual";
 import type { AuditEntry, FinancialPeriod, FundamentalsResponse } from "../lib/brvm/types";
 
@@ -79,6 +80,16 @@ describe("Manual entry validation", () => {
     expect(validateCorporateActionRequest({ kind: "add", symbol: "ZZZZ", date: "2026-10-26", factor: 10, label: "x" }, symbols).ok).toBe(false);
     expect(validateCorporateActionRequest({ kind: "remove", symbol: "BOAB", date: "2024-11-01" }, symbols).ok).toBe(true);
   });
+
+  it("refuses a corporate action that is not effective yet, but keeps past ones", () => {
+    const symbols = ["SNTS"];
+    const future = { kind: "add", symbol: "SNTS", date: "2026-12-10", factor: 10, label: "Split annoncé" };
+    expect(validateCorporateActionRequest(future, symbols, TODAY)).toMatchObject({ ok: false, message: expect.stringMatching(/future/) });
+    expect(validateCorporateActionRequest({ ...future, date: TODAY }, symbols, TODAY).ok).toBe(true);
+    expect(validateCorporateActionRequest({ ...future, date: "2026-10-26" }, symbols, TODAY).ok).toBe(true);
+    // Removing a wrongly dated action stays possible.
+    expect(validateCorporateActionRequest({ kind: "remove", symbol: "SNTS", date: "2026-12-10" }, symbols, TODAY).ok).toBe(true);
+  });
 });
 
 describe("Manual entry application (D11, D18)", () => {
@@ -99,6 +110,22 @@ describe("Manual entry application (D11, D18)", () => {
       ["financials.2025.FY.income.netIncome", 20_107, 20_500],
       ["financials.2025.FY.income.revenue#source", "sika", "manual"],
     ]);
+  });
+
+  it("confirms a Sika per-share amount on the period's share base, so it is adjusted only once", () => {
+    const split = [{ symbol: "BOAB", date: "2026-10-26", factor: 10, label: "Test" }];
+    const result = applyManualPeriod(
+      [sikaPeriod()],
+      { year: 2025, period: "FY", scope: "consolidated", values: { "perShare.dps": 585 } },
+      "BOAB",
+      NOW,
+      split
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(result.value.period.perShare.dps).toBe(5850);
+    expect(result.value.period.fieldSources["perShare.dps"]).toBe("manual");
+    expect(adjustFinancialPeriod(result.value.period, "BOAB", split).perShare.dps).toBe(585);
+    expect(result.value.audit.map((e) => [e.path, e.before, e.after])).toContainEqual(["financials.2025.FY.perShare.dps", 585, 5850]);
   });
 
   it("clears a manual value with null, so the Sika import can fill it again", () => {

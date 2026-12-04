@@ -403,7 +403,9 @@ export type SikaDividendEvent = { exDate: string; paymentDate?: string; amount: 
 /**
  * Parses the dividend detachments of the events page (/marches/events/<SYMB>.<pays>).
  * The period "du <ex-date> au <payment date>" gives both dates (phase 0, §10.3). Returns
- * null when the events table is missing, [] when it lists no detachment.
+ * null when the events table is missing or when a detachment row cannot be read (no date or
+ * amount, e.g. "Montant : -"), so that the stored events are kept; [] when the table is
+ * readable and lists no detachment.
  */
 export function parseEventsPage(html: string): SikaDividendEvent[] | null {
   if (!html) return null;
@@ -415,6 +417,7 @@ export function parseEventsPage(html: string): SikaDividendEvent[] | null {
     if (eventIndex < 0 || headers[0] !== "date") return;
     const commentIndex = headers.indexOf("commentaires");
     const found: SikaDividendEvent[] = [];
+    let unreadable = false;
     $(table).find("tr").each((__, tr) => {
       const cells = $(tr).find("td").map((___, c) => $(c).text().replace(/\s+/g, " ").trim()).get();
       if (cells.length <= eventIndex || !normalizeLabel(cells[eventIndex]).startsWith("detachement du dividende")) return;
@@ -422,11 +425,15 @@ export function parseEventsPage(html: string): SikaDividendEvent[] | null {
       const exDate = dates[0] ? frenchDateToIso(dates[0]) : null;
       const amountMatch = (commentIndex >= 0 ? cells[commentIndex] : cells.join(" ")).match(/montant\s*:\s*([\d\s.,]+)/i);
       const amount = parseFrenchNumber(amountMatch?.[1]);
-      if (!exDate || amount === null || amount <= 0) return;
+      if (!exDate || amount === null) {
+        unreadable = true;
+        return false;
+      }
+      if (amount <= 0) return;
       const paymentDate = dates[1] ? frenchDateToIso(dates[1]) : null;
       found.push(paymentDate ? { exDate, paymentDate, amount } : { exDate, amount });
     });
-    events = found;
+    events = unreadable ? null : found;
     return false;
   });
   return events;
@@ -486,7 +493,7 @@ export async function scrapeStockFundamentals(
       if (page.name === "historiques") result.history = parseHistoryPage(html);
       if (page.name === "events") result.events = parseEventsPage(html);
       const parsed = { societe: result.company, historiques: result.history, events: result.events }[page.name];
-      if (parsed === null) result.errors.push(`${page.name}: tableau introuvable`);
+      if (parsed === null) result.errors.push(`${page.name}: tableau introuvable ou illisible`);
     } catch (error) {
       result.errors.push(`${page.name}: ${error instanceof Error ? error.name : "erreur"}`);
     }

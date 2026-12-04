@@ -197,6 +197,8 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
 
   let dividends;
   const quotePage: { html?: string } = {};
+  // Same bound as the batch: the fundamental pages are skipped when they cannot finish in time.
+  const startedAt = Date.now();
   try {
     // Scraping happens outside the lock: only the write below is serialized.
     dividends = await scrapeStockDividends(stock.symbol, stock.country, quotePage);
@@ -213,7 +215,10 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   try {
     // Only this stock's dividend field is written: market data and other stocks are untouched.
     // A stock stays "pending" until a quotation is scraped: dividends alone give no price.
-    const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, { quoteHtml: quotePage.html });
+    const scraped = await scrapeStockFundamentals(stock.symbol, stock.country, {
+      quoteHtml: quotePage.html,
+      deadline: startedAt + DIVIDEND_BATCH_HARD_LIMIT_MS,
+    });
     const saved = await saveDividendsAndFundamentals(stock, dividends, scraped);
     if (!saved) {
       // The stock left the composition while its history was being scraped.
@@ -268,11 +273,11 @@ async function saveDividendsAndFundamentals(
   dividends: DividendHistory[],
   scraped: Awaited<ReturnType<typeof scrapeStockFundamentals>>
 ): Promise<boolean> {
-  const actions = await getCorporateActions();
   return withStockLock(stock.symbol, async () => {
     const now = new Date().toISOString();
     if (!(await saveStockDividends(stock.symbol, dividends, now))) return false;
     try {
+      const actions = await getCorporateActions();
       const record = await getStockFundamentals(stock.symbol);
       const { update, rejected } = buildFundamentalsImport(record, scraped, stock, dividends, actions, now);
       for (const message of [...scraped.errors, ...rejected]) {
@@ -585,14 +590,15 @@ export async function saveManualFundamentals(symbol: string, body: unknown) {
   if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
 
   try {
+    const actions = await getCorporateActions();
     const outcome = await withStockLock(stock.symbol, async () => {
       const now = new Date().toISOString();
       const record = await getStockFundamentals(stock.symbol);
-      const applied = applyManualPeriod(record.financials ?? [], validation.value, stock.symbol, now);
+      const applied = applyManualPeriod(record.financials ?? [], validation.value, stock.symbol, now, actions);
       if (!applied.ok) return applied;
       if (applied.value.audit.length > 0) {
-        if (!(await saveStockFundamentals(stock.symbol, { financials: applied.value.financials }))) return null;
-        await appendAuditEntries(stock.symbol, applied.value.audit);
+        // Saved with its journal entries in one transaction (D18).
+        if (!(await saveStockFundamentals(stock.symbol, { financials: applied.value.financials }, applied.value.audit))) return null;
       }
       return applied;
     });
@@ -616,7 +622,7 @@ export async function saveManualFundamentals(symbol: string, body: unknown) {
 /** Adds or removes a corporate action (D12), under the state lock, and journals it on the stock. */
 export async function updateCorporateActions(body: unknown) {
   const symbols = (await getState()).stocks.map((s) => s.symbol);
-  const validation = validateCorporateActionRequest(body, symbols);
+  const validation = validateCorporateActionRequest(body, symbols, todayIso());
   if (!validation.ok) return { status: 400 as const, body: { success: false, message: validation.message } };
   const request = validation.value;
   const symbol = request.kind === "add" ? request.action.symbol : request.symbol;
@@ -632,15 +638,19 @@ export async function updateCorporateActions(body: unknown) {
           return { status: 409 as const, body: { success: false, message: "Une opération existe déjà à cette date pour ce titre." } };
         }
         const next = [...actions, request.action];
-        await saveCorporateActions(next);
-        await appendAuditEntries(symbol, [{ at: now, symbol, path: `corporateActions.${date}`, before: null, after: request.action }]);
+        await saveCorporateActions(next, {
+          symbol,
+          entries: [{ at: now, symbol, path: `corporateActions.${date}`, before: null, after: request.action }],
+        });
         return { status: 200 as const, body: { success: true, message: "Opération enregistrée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
       }
       if (index < 0) return { status: 404 as const, body: { success: false, message: "Aucune opération à cette date pour ce titre." } };
       const removed = actions[index];
       const next = actions.filter((_, i) => i !== index);
-      await saveCorporateActions(next);
-      await appendAuditEntries(symbol, [{ at: now, symbol, path: `corporateActions.${date}`, before: removed, after: null }]);
+      await saveCorporateActions(next, {
+        symbol,
+        entries: [{ at: now, symbol, path: `corporateActions.${date}`, before: removed, after: null }],
+      });
       return { status: 200 as const, body: { success: true, message: "Opération supprimée.", corporateActions: next.filter((a) => a.symbol === symbol) } };
     });
   } catch (error) {
@@ -733,8 +743,8 @@ export async function updateQualitative(symbol: string, body: unknown, callerIp?
     const published = await withStockLock(stock.symbol, async () => {
       const record = await getStockFundamentals(stock.symbol);
       const profile: QualitativeProfile = { status: "validated", ...content, sources, generatedAt: pending.generatedAt, validatedAt: now };
-      if (!(await saveStockFundamentals(stock.symbol, { qualitative: profile }))) return null;
-      await appendAuditEntries(stock.symbol, qualitativeAudit(stock.symbol, record.qualitative ?? null, profile, now));
+      const audit = qualitativeAudit(stock.symbol, record.qualitative ?? null, profile, now);
+      if (!(await saveStockFundamentals(stock.symbol, { qualitative: profile }, audit))) return null;
       return profile;
     });
     if (!published) return UNKNOWN_STOCK_RESPONSE;
