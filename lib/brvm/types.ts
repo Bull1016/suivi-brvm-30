@@ -326,4 +326,68 @@ export interface FundamentalsResponse {
   corporateActions: CorporateAction[];
   /** Validated profile only (D8). */
   qualitative: QualitativeProfile | null;
+  /** Ratios, history and completeness (plan phase 4). */
+  analysis: FundamentalAnalysis;
+}
+
+/** Unit of a computed ratio. */
+export type RatioUnit = "%" | "x" | "FCFA" | "MFCFA" | "jours";
+
+/**
+ * One computed ratio (plan phase 4). `value` is null when an input is missing (listed in
+ * `missing`, never replaced by 0) or when the ratio is not meaningful (`note`).
+ */
+export interface RatioValue {
+  id: string;
+  label: string;
+  unit: RatioUnit;
+  value: number | null;
+  missing: string[];
+  note?: string;
+}
+
+/** Ratios of one annual period, in the grid's display order (hidden ratios left out). */
+export interface PeriodRatios {
+  year: number;
+  ratios: RatioValue[];
+}
+
+/** One line of the 5-year history (§5): yearly values, year-on-year growth and CAGR. */
+export interface HistoryLine {
+  id: string;
+  label: string;
+  unit: RatioUnit;
+  values: { year: number; value: number | null }[];
+  /** Growth versus the previous year, in %; null when not computable or not meaningful. */
+  growth: { year: number; value: number | null }[];
+  /** Compound annual growth rate over the years available (at most 5), in %. */
+  cagr: RatioValue;
+}
+
+/** Status of one item of the §10 checklist. */
+export type CompletenessStatus = "complete" | "partial" | "missing" | "later";
+
+/** One item of the §10 checklist. */
+export interface CompletenessItem {
+  id: number;
+  label: string;
+  priority: "indispensable" | "importante";
+  status: CompletenessStatus;
+  detail: string;
+}
+
+/** Ratios, history and completeness of one stock, recomputed on every read (never stored). */
+export interface FundamentalAnalysis {
+  /** Latest annual period with data; the market ratios use it with the current price. */
+  latestYear: number | null;
+  /** Ratios of the latest annual period, market ratios included. */
+  latest: RatioValue[];
+  /** Ratios of every annual period, newest first (market ratios left out). */
+  byYear: PeriodRatios[];
+  history: HistoryLine[];
+  completeness: {
+    items: CompletenessItem[];
+    /** Share of the checklist covered, in % (complete = 1, partial = 0.5, "later" items excluded). */
+    score: number;
+  };
 }

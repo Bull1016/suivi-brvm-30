@@ -59,6 +59,7 @@ const fundamentals: FundamentalsResponse = {
   ],
   corporateActions: [],
   qualitative: null,
+  analysis: { latestYear: 2025, latest: [], byYear: [], history: [], completeness: { items: [], score: 0 } },
 };
 
 afterEach(() => {

@@ -319,5 +319,9 @@ describe("Import of one stock", () => {
     expect(body.financials[0].perShare).toEqual({ eps: 413.59, dps: 174 });
     expect(body.dividendEvents[0]).toMatchObject({ exDate: "2026-05-22", amount: 1740, basis: "net", netAdjustedAmount: 174 });
     expect(body.dividendEvents.some((e) => e.basisUnverified)).toBe(false);
+    // Ratios are served with the data (plan phase 4).
+    expect(body.analysis.latestYear).toBe(2025);
+    expect(body.analysis.latest.find((r) => r.id === "per")?.value).toBe(9.91);
+    expect(body.analysis.completeness.items).toHaveLength(15);
   });
 });

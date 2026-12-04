@@ -6,6 +6,7 @@ import {
   scrapeStockFundamentals,
 } from "./scrape.js";
 import { buildFundamentalsImport } from "./fundamentals/import.js";
+import { analyzeFundamentals } from "./fundamentals/ratios.js";
 import { applyManualPeriod, validateCorporateActionRequest, validateManualPeriod } from "./fundamentals/manual.js";
 import {
   appendAuditEntries,
@@ -533,6 +534,8 @@ export async function stockFundamentals(symbol: string) {
   const market = record.market ?? null;
   const qualitative = record.qualitative?.status === "validated" ? record.qualitative : null;
   const shares = market?.sharesOutstanding ?? null;
+  const marketCap =
+    stock.currentPrice !== null && shares !== null ? Math.round((stock.currentPrice * shares) / 1_000_000) : null;
 
   const body: FundamentalsResponse = {
     success: true,
@@ -542,15 +545,13 @@ export async function stockFundamentals(symbol: string) {
     grid: stock.sector,
     status: market || financials.length > 0 || dividendEvents.length > 0 || qualitative ? "available" : "pending",
     currentPrice: stock.currentPrice,
-    marketCap:
-      stock.currentPrice !== null && shares !== null
-        ? Math.round((stock.currentPrice * shares) / 1_000_000)
-        : null,
+    marketCap,
     market,
     financials,
     dividendEvents,
     corporateActions: actions,
     qualitative,
+    analysis: analyzeFundamentals({ grid: stock.sector, price: stock.currentPrice, marketCap, market, financials, qualitative }),
   };
   return { status: 200 as const, body };
 }

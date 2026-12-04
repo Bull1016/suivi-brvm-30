@@ -227,11 +227,13 @@ Base des événements (D20) : chaque détachement est comparé au dividende net 
 
 Point d'attention de la phase 1 traité : un titre qui sort de l'indice perd ses données de marché, mais ses champs fondamentaux (saisies comprises) sont conservés et retrouvés s'il revient.
 
-### Phase 4 — Ratios et historique (1,5 j)
-1. `lib/brvm/fundamentals/ratios.ts`, fonctions pures partagées serveur/front : marges, ROE, ROA, endettement, liquidité, BPA, PER, P/B, FCF, rendement, payout, bénéfices non distribués, croissances et TCAM 5 ans, ratios propres à chaque grille (§3).
-2. Un ratio vaut `null` si une donnée manque (jamais 0), avec la liste des champs manquants ; PER non significatif si RN ≤ 0.
-3. Indicateur de complétude calqué sur la checklist §10.
-4. Tests avec données réelles (SNTS, BOAB) et cas limites.
+### Phase 4 — Ratios et historique (1,5 j) — faite le 03/12/2026
+1. [x] `lib/brvm/fundamentals/ratios.ts`, fonctions pures partagées serveur/front : marges (nette, opérationnelle, brute, EBITDA), ROE, ROA, endettement, dette nette / EBITDA, liquidité générale, BPA, PER, P/B, FCF, CAPEX / CA, rendement, taux de distribution, bénéfices non distribués ; ratios propres : coefficient d'exploitation, coût du risque / encours, crédits / dépôts, créances en souffrance, solvabilité (banques), délai de recouvrement et créances sur l'État (services publics), rotation des stocks, BFR en jours de CA. Ordre d'affichage par grille, ratios mis en avant d'abord ; la grille bancaire masque marges industrielles, liquidité, endettement et FCF.
+2. [x] Un ratio vaut `null` si une donnée manque (jamais 0), avec la liste des champs manquants ; `note` « non significatif » pour un PER ou un taux de distribution sur perte, un ROE ou un endettement sur capitaux propres négatifs, une dette nette / EBITDA sur EBITDA négatif. Conventions : CAPEX, coût des ventes et coût du risque lus en valeur absolue ; FCF = flux d'exploitation − CAPEX, ou flux d'exploitation + flux d'investissement sans CAPEX. Les ratios de marché (PER, P/B, rendement) n'utilisent que le cours actuel, sur le dernier exercice.
+3. [x] Historique 5 ans (§5) : CA, résultat d'exploitation, résultat net, capitaux propres, dettes financières, trésorerie, BPA, dividende, ROE ; croissance annuelle et TCAM (non significatif si la valeur de départ ≤ 0).
+4. [x] Indicateur de complétude calqué sur la checklist §10 (15 points, statut complet / partiel / manquant / plus tard, score en % hors points « plus tard »).
+5. [x] Servi dans `GET /api/brvm30/fundamentals/:symbol` (champ `analysis`), recalculé à chaque lecture, rien n'est stocké.
+6. [x] Tests (`tests/fundamentals-ratios.test.ts`) sur les données réelles SNTS et BOAB (PER 9,91 et croissances du CA identiques à Sika) et cas limites.
 
 ### Phase 5 — Page `/action/<SYMB>` (3 j)
 1. Routage minimal dans `src/main.tsx` (pas de dépendance de routeur sauf si nécessaire) ; réécriture vers `index.html` dans `vercel.json` et Express ; titre symbole inconnu → page « titre introuvable ».
