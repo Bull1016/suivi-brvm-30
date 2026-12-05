@@ -127,11 +127,11 @@ Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.
 
 ### 2.0 Analyse fondamentale (saisie opérateur)
 
-Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données, ratios et score de complétude sont servis par `GET /api/brvm30/fundamentals/<SYMB>` et affichés sur la page **`/action/<SYMB>`** (lien « Analyse complète » du tiroir d'un titre). La page comprend un simulateur de valorisation (PER, P/B, actualisation des dividendes, DCF, EV/EBITDA, EV/EBIT selon la grille) : hypothèses préremplies par grille et modifiables, calcul dans le navigateur, rien n'est enregistré ; verdict à ±10 % du cours, à titre indicatif seulement. La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
+Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données, ratios et score de complétude sont servis par `GET /api/brvm30/fundamentals/<SYMB>` et affichés sur la page **`/action/<SYMB>`** (lien « Analyse complète » du tiroir d'un titre). La page comprend un simulateur de valorisation (PER, P/B, actualisation des dividendes, DCF, EV/EBITDA, EV/EBIT selon la grille) : hypothèses préremplies par grille et modifiables, calcul dans le navigateur, rien n'est enregistré ; verdict à ±10 % du cours, à titre indicatif seulement. Un PER n'est pas calculé en cas de perte (résultat net ou BPA ≤ 0). L'horizon du DCF reste fixé à 5 ans et n'est pas proposé : avec un seul taux de croissance, il n'a pas d'effet sur la valeur. La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
 
 - de saisir les comptes par période (exercices et intermédiaires, montants en millions de FCFA), avec un formulaire propre à la grille sectorielle du titre ; une valeur saisie n'est jamais écrasée par l'import Sika, et un écart de plus de 1 % est signalé ;
-- d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ;
-- de vérifier les détachements de dividende dont le montant n'a pas pu être rapproché ;
+- d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ; une opération n'est acceptée qu'une fois effective (date d'effet au plus tard aujourd'hui) ;
+- de consulter les détachements de dividende dont le montant n'a pas pu être rapproché (« Détachements à vérifier ») ; la liste est recalculée à chaque rechargement, aucune action ne les marque comme vérifiés ;
 - de générer par IA (Gemini + Google Search) une proposition de profil qualitatif sourcée (activités, concurrence, stratégie, risques), de la corriger, de choisir les sources conservées puis de la valider ou la rejeter ; seul un profil validé est publié (10 générations par heure) ;
 - de consulter le journal des saisies du titre.
 
@@ -204,7 +204,7 @@ npm run cache:purge -- --legacy-descriptions
 Après le déploiement de l'analyse fondamentale, dans `/admin` (jeton opérateur) :
 
 1. saisir les opérations sur titres connues : **SNTS**, fractionnement 10 pour 1 au **26/10/2026** (facteur 10), et **BOAB**, attribution gratuite 1 pour 1 de 2024 (facteur 2, date à relever sur l'avis BRVM) ;
-2. recharger ces deux titres (bouton « Recharger » de leur fiche) pour rapprocher leurs détachements, puis consulter « Détachements à vérifier » ;
+2. recharger ces deux titres (bouton « Recharger » de leur fiche), puis contrôler « Détachements à vérifier ». Résultat attendu : **SNTS** n'en a plus aucun ; **BOAB** garde 2022 et 2023, laissés signalés volontairement (l'écart avec la page cotation n'est pas expliqué par le seul facteur 2, et chaque rechargement recalcule ce signalement). L'étape est terminée quand la liste de BOAB ne contient que 2022 et 2023 ; tout autre détachement signalé indique une opération sur titres manquante ou mal datée ;
 3. préciser le périmètre (consolidés ou sociaux) des exercices importés de Sika au fil des saisies.
 
 En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
