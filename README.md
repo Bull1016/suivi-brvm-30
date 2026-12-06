@@ -135,7 +135,7 @@ Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, dep
 - de générer par IA (Gemini + Google Search) une proposition de profil qualitatif sourcée (activités, concurrence, stratégie, risques), de la corriger, de choisir les sources conservées puis de la valider ou la rejeter ; seul un profil validé est publié (10 générations par heure) ;
 - de consulter le journal des saisies du titre.
 
-Détails : `docs/PLAN_ANALYSE_FONDAMENTALE.md`.
+Détails : `docs/PLAN_ANALYSE_FONDAMENTALE.md`. Manuel de l'administrateur (mode d'emploi de `/admin`) : `docs/Admin.md`.
 
 > La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production. Le seed de secours (`DEFAULT_BRVM_30_STOCKS`) est dérivé automatiquement de `data/brvm30-composition.json` : aucun prix ni dividende n'est écrit en dur dans le code.
 
