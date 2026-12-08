@@ -1,4 +1,6 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, Type, type GenerateContentResponse } from "@google/genai";
+import type { BulletinSource } from "./types.js";
+import { parseQualitativeAnswer, type QualitativeContent } from "./fundamentals/qualitative.js";
 
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
 
@@ -17,37 +19,104 @@ export function getGemini(): GoogleGenAI | null {
   return ai;
 }
 
-/** Generates a French company description with Gemini when the client is available. */
+/** Web sources cited by a grounded Gemini answer (Google Search), without duplicates. */
+function groundingSources(response: GenerateContentResponse): BulletinSource[] {
+  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const sources: BulletinSource[] = [];
+  const seen = new Set<string>();
+  for (const chunk of chunks) {
+    const web = (chunk as { web?: { title?: string; uri?: string } }).web;
+    if (web?.uri && !seen.has(web.uri)) {
+      seen.add(web.uri);
+      sources.push({ title: web.title || web.uri, uri: web.uri });
+    }
+  }
+  return sources;
+}
+
+/**
+ * Generates a French company description grounded with Google Search (audit M-06).
+ * Returns null without a client, without text, or when no web source backs the answer:
+ * an unsourced description is never shown nor cached.
+ */
 export async function generateCompanyDescription(
   companyName: string,
   symbol: string,
   country: string
-): Promise<string | null> {
+): Promise<{ description: string; sources: BulletinSource[] } | null> {
   const client = getGemini();
   if (!client) return null;
 
-  const prompt = `Provide a professional, realistic, and highly informative company description in French of 1 to 3 paragraphs for the BRVM-listed company "${companyName}" (symbol: ${symbol}, country: ${country.toUpperCase()}). Describe its primary business sector (e.g. banking, telecommunications, agriculture, energy, etc.), its history, its services, and its position on the regional market. Return ONLY a JSON object with a single 'description' string property.`;
+  const prompt = `Rédige en français une présentation factuelle de 1 à 3 paragraphes de l'entreprise "${companyName}", cotée à la BRVM (symbole ${symbol}, pays ${country.toUpperCase()}).
+Utilise la recherche web et n'écris que ce que les sources trouvées confirment : activité principale, services, implantation.
+N'invente aucune date, aucun chiffre, aucun classement. Si une information n'est pas confirmée par une source, omets-la.
+Réponds uniquement par le texte de la présentation, sans titre, sans liste et sans mise en forme Markdown.`;
 
-  const geminiResponse = await client.models.generateContent({
+  // Plain text answer: the JSON response mode is not used together with the search tool.
+  const response = await client.models.generateContent({
     model: GEMINI_MODEL,
     contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          description: { type: Type.STRING },
-        },
-        required: ["description"],
-      },
-    },
+    config: { tools: [{ googleSearch: {} }] },
   });
 
-  const resultObj = JSON.parse(geminiResponse.text?.trim() || "{}") as { description?: string };
-  if (resultObj.description && resultObj.description.trim().length > 10) {
-    return resultObj.description.trim();
+  const description = response.text?.trim() || "";
+  const sources = groundingSources(response);
+  if (description.length <= 10 || sources.length === 0) return null;
+  return { description, sources };
+}
+
+/**
+ * Proposes the qualitative profile of a listed company (plan phase 6, D8), grounded with
+ * Google Search. Returns null without a client, when the answer holds no usable JSON, or
+ * when no web source backs it: nothing unsourced is ever kept. The proposal is only shown
+ * after an operator validates it.
+ */
+export async function generateQualitativeProfile(
+  companyName: string,
+  symbol: string,
+  country: string,
+  sector: string
+): Promise<{ content: QualitativeContent; sources: BulletinSource[] } | null> {
+  const client = getGemini();
+  if (!client) return null;
+
+  const prompt = `Tu prépares la fiche qualitative de l'entreprise "${companyName}", cotée à la BRVM (symbole ${symbol}, pays ${country.toUpperCase()}, secteur ${sector}).
+Utilise la recherche web et n'écris que ce que les sources trouvées confirment. N'invente aucune date, aucun chiffre, aucun classement, aucun nom.
+Si une information n'est pas confirmée par une source, mets null.
+Réponds uniquement par un objet JSON (sans texte autour), en français, avec exactement cette structure :
+{
+  "identity": {
+    "foundedYear": nombre ou null,
+    "listingYear": année d'introduction à la BRVM, nombre ou null,
+    "activities": "activités principales" ou null,
+    "marketPosition": "position sur ses marchés" ou null,
+    "competitors": "principaux concurrents" ou null
+  },
+  "strategy": {
+    "competitiveAdvantage": "ce qui différencie l'entreprise" ou null,
+    "positioning": "leader ou non sur son marché" ou null,
+    "competition": "évolution de la concurrence" ou null,
+    "dependency": "dépendance à un client, un fournisseur, une matière première ou l'État" ou null,
+    "regulation": "cadre réglementaire de l'activité" ou null,
+    "investments": "projets d'investissement et perspectives" ou null,
+    "innovation": "capacité d'adaptation" ou null,
+    "governance": "gouvernance et actionnariat de référence" ou null,
+    "risks": "principaux risques économiques et sectoriels" ou null
   }
-  return null;
+}
+Chaque texte fait au plus trois phrases, sans Markdown.`;
+
+  // The JSON response mode is not used together with the search tool: the JSON is parsed from the text.
+  const response = await client.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: prompt,
+    config: { tools: [{ googleSearch: {} }] },
+  });
+
+  const content = parseQualitativeAnswer(response.text ?? "");
+  const sources = groundingSources(response);
+  if (!content || sources.length === 0) return null;
+  return { content, sources };
 }
 
 /**
@@ -138,14 +207,5 @@ Cite uniquement des informations cohérentes avec un BOC BRVM.`;
     throw new Error("Gemini n'a renvoyé aucune analyse.");
   }
 
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const sources: { title: string; uri: string }[] = [];
-  for (const chunk of chunks) {
-    const web = (chunk as { web?: { title?: string; uri?: string } }).web;
-    if (web?.uri) {
-      sources.push({ title: web.title || web.uri, uri: web.uri });
-    }
-  }
-
-  return { analysis, sources };
+  return { analysis, sources: groundingSources(response) };
 }

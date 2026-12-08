@@ -1,6 +1,6 @@
 # Bull Investment Tracker — Suivi de l'Indice BRVM 30
 
-**Bull Investment Tracker** est une application web moderne conçue pour suivre et analyser les performances des 30 entreprises de l'indice officiel **BRVM 30** (conformément à l'**Avis BRVM n°191-2026** du 1er juillet 2026, disponible dans `docs/avis-191-2026.pdf`). L'interface adopte un style néobrutaliste à fort contraste et intègre des fonctionnalités d'analyse financière automatisée par intelligence artificielle.
+**Bull Investment Tracker** est une application web moderne conçue pour suivre et analyser les performances des 30 entreprises de l'indice officiel **BRVM 30** (conformément à l'**Avis BRVM n°289-2026** du 1er octobre 2026, disponible dans `docs/avis-289-2026.pdf`). L'interface adopte un style néobrutaliste à fort contraste et intègre des fonctionnalités d'analyse financière automatisée par intelligence artificielle.
 
 ---
 
@@ -8,11 +8,14 @@
 
 ### Suivi des Cotations (BRVM 30)
 - Récupération et synchronisation des cours et variations via scraping structuré (**Cheerio**) de **Sika Finance**.
-- Composition officielle de 30 titres alignée sur l'**Avis n°191-2026** (30 symboles réconciliés, source de référence dans `data/brvm30-composition.json`).
+- Composition officielle de 30 titres alignée sur l'**Avis n°289-2026** (30 symboles réconciliés, source de référence dans `data/brvm30-composition.json`).
 - Tableau filtrable, responsive et triable par symbole, entreprise, secteur, prix et variation.
 - Drapeau SVG du pays affiché devant le nom de chaque entreprise (🇸🇳, 🇨🇮, 🇧🇫, 🇧🇯, 🇹🇬, 🇲🇱, 🇳🇪).
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
+- **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
+- **Comparateur** : depuis la fiche d'un titre, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas ouvre la comparaison côte à côte dès 2 titres. La sélection n'est pas conservée au rechargement.
+- **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
 - Calcul dynamique de la régularité des versements sur un cycle glissant de **5 ans** (`année actuelle - 1`).
@@ -31,9 +34,16 @@
 - **Analyse IA des bulletins** : le modèle Gemini extrait et synthétise indices, volumes, obligations et détachements de dividendes.
 - Recherche Google Grounding pour enrichir l'analyse avec des sources en temps réel.
 
+### Analyse fondamentale (`/action/<SYMB>`)
+- Page d'analyse par titre : Bourse (capitalisation, flottant, plus haut / plus bas 1 an, volume moyen, bêta), Finances (5 exercices et périodes intermédiaires), Ratios (selon la grille sectorielle, historique 5 ans et TCAM), Dividendes (calendrier des détachements en net), Profil (actionnaires, dirigeants, profil qualitatif validé), Valorisation (simulateur), Complétude (checklist en 15 points).
+- Sept grilles, une par secteur BRVM, avec leurs champs, ratios et méthodes de valorisation propres.
+- Provenance de chaque valeur (Sika, saisie, calcul, ajusté) ; « non renseigné » si la donnée manque, rien n'est inventé.
+- Sources : pages Société, cotation, Historiques et Événements de Sika Finance (lot dividendes) et saisie d'opérateurs dans `/admin`.
+
 ### Intelligence Artificielle & Sécurité
-- **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`), mises en cache.
-- **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
+- **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** ; les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
+- **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`, `confirm:`, `admin:`, `qualitative:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
+- **En-têtes de sécurité** : Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy` et HSTS. Express les pose avec `helmet` (`lib/brvm/security-headers.ts`, CSP et HSTS en production seulement à cause du HMR de Vite) ; Vercel les déclare dans le bloc `headers` de `vercel.json`. Les deux listes sont maintenues séparément et vérifiées par `tests/security-headers.test.ts`. Aucun script inline n'est autorisé : le thème est appliqué avant le rendu par `public/theme-init.js`.
 
 ---
 
@@ -46,20 +56,39 @@
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS v4, Framer Motion (`motion`), Lucide React |
 | **API production** | Fonctions serverless Vercel (`api/`) |
 | **API locale** | Express + Vite middleware (`server.ts`) |
-| **Cache & Persistance** | Upstash Redis (Vercel KV) + Seed JSON réconcilié |
+| **Cache & Persistance** | Upstash Redis (Vercel KV) + Seed JSON réconcilié (voir « Données dans Redis ») |
 | **IA** | `@google/genai` — modèle `gemini-3.6-flash` |
 | **Scraping** | Cheerio HTML parser + scraping structuré |
 
 ### Structure
 
 ```
-docs/                                # Documents officiels (avis-191-2026.pdf)
+docs/                                # Documents officiels (avis-191-2026.pdf, avis-289-2026.pdf)
 data/                                # Configuration de référence (brvm30-composition.json, seed)
 lib/brvm/                            # Logique métier (scrape, Redis, Gemini, process)
+lib/brvm/routes.ts                   # Table unique des routes de l'API (Express et Vercel)
+lib/brvm/types.ts                    # Types partagés serveur + front (import "@/lib/brvm/types")
+lib/brvm/fundamentals/               # Analyse fondamentale : ajustements, import Sika, grilles, saisie, ratios, valorisation, qualitatif, snapshot
+src/components/stock/                # Page /action/<SYMB>
+src/components/admin/                # Saisie opérateur de /admin
 src/                                 # Interface React + composants
-api/                                 # Handlers Vercel Serverless
+api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
 ```
+
+### Données dans Redis
+
+| Clé | Contenu | Écrite sous |
+|---|---|---|
+| `brvm:meta` | Composition (symbole, nom, pays, secteur), `compositionVersion`, `lastSync`, contrôle de la veille de composition | verrou global `brvm:syncing` |
+| `brvm:stock:<SYMB>` | Hash : `quote` (cours, haut, bas, variation, secteur, source, date), `dividends` (historique + date) et, pour l'analyse fondamentale, `market` (fiche Société, fourchette 1 an, volume moyen, bêta), `financials` (périodes, source de chaque champ, écarts Sika / saisie), `dividendEvents` (détachements), `qualitative` (profil validé) | `quote` : verrou global ; les autres champs : verrou du titre `brvm:lock:stock:<SYMB>` |
+| `brvm:corporate-actions` | Opérations sur titres (fractionnement, attribution gratuite : date, facteur, libellé) | verrou global |
+| `brvm:audit:<SYMB>` | Journal des saisies d'opérateur (liste, 500 entrées, la plus récente en tête) | — |
+| `brvm:qualitative-pending:<SYMB>` | Proposition IA de profil qualitatif en attente de validation, TTL 30 j | — |
+| `brvm:syncing` | Verrou global (cotations, composition, maintenance), TTL 90 s | — |
+| `brvm:description:v2:<SYMB.pays>` | Description sourcée `{ description, sources, generatedAt }`, TTL 30 j | — |
+
+Les deux champs d'un titre sont écrits séparément : une synchro des cotations et une synchro des dividendes du même titre ne peuvent plus s'écraser, et deux synchros de dividendes de titres différents ne s'attendent pas. Série, statut et dernier dividende sont recalculés à la lecture. Au premier accès après le déploiement du Sprint 3, l'ancien document unique `brvm:state` est migré vers ces clés puis supprimé ; à la confirmation d'une nouvelle composition, un titre sorti de l'indice perd ses données de marché et de dividendes, mais ses champs fondamentaux (saisies comprises) sont conservés pour le cas où il reviendrait.
 
 ---
 
@@ -75,16 +104,42 @@ npm install
 ```
 
 ### 2. Variables d'environnement
-Copiez le modèle commenté puis renseignez au moins `GEMINI_API_KEY` :
-```bash
-cp .env.example .env
+Créez un fichier `.env` :
+```env
+PORT=3000
+GEMINI_API_KEY=votre_cle_api_gemini_ici
+GEMINI_MODEL=gemini-3.6-flash
+BRVM_30_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
+BRVM_30_AVIS_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
+COMPOSITION_RETRY_DELAY_SECONDS=3600
+KV_REST_API_URL=
+KV_REST_API_TOKEN=
+CRON_SECRET=
+ADMIN_TOKEN=
+HOST=127.0.0.1
+TRUST_PROXY=0
+REVERSE_PROXY=false
 ```
 
 Variables principales : `GEMINI_API_KEY`, `GEMINI_MODEL`, `BRVM_30_URL` (lien du bouton « Composition PDF »), `BRVM_30_AVIS_URL` (avis surveillé, voir §2.1), `COMPOSITION_RETRY_DELAY_SECONDS`, `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`), `CRON_SECRET`, `PORT`, `HOST`, `TRUST_PROXY`, `REVERSE_PROXY`. [`.env.example`](.env.example) fait référence.
 
 Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.0.0.0` pour un accès conteneur/VM. `TRUST_PROXY` est désactivé par défaut. Ne le régler sur le nombre exact de sauts de proxy de confiance (par exemple `1`) avec `REVERSE_PROXY=true` que derrière un proxy qui nettoie `X-Forwarded-For`, avec accès direct à Express bloqué. Sans cette confirmation, la confiance proxy reste désactivée ; un simple avertissement ne suffit pas.
 
-> La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production.
+`CRON_SECRET` ne protège que les routes cron. `ADMIN_TOKEN` est le jeton opérateur qui confirme une nouvelle composition et saisit les données d'analyse fondamentale ; sans lui, toute confirmation ou saisie est refusée.
+
+### 2.0 Analyse fondamentale (saisie opérateur)
+
+Le lot dividendes (cron 02:00) et le bouton « Recharger » importent aussi, depuis Sika, la fiche Société, la page Historiques et la page Événements de chaque titre ; les données, ratios et score de complétude sont servis par `GET /api/brvm30/fundamentals/<SYMB>` et affichés sur la page **`/action/<SYMB>`** (lien « Analyse complète » du tiroir d'un titre). La page comprend un simulateur de valorisation (PER, P/B, actualisation des dividendes, DCF, EV/EBITDA, EV/EBIT selon la grille) : hypothèses préremplies par grille et modifiables, calcul dans le navigateur, rien n'est enregistré ; verdict à ±10 % du cours, à titre indicatif seulement. Un PER n'est pas calculé en cas de perte (résultat net ou BPA ≤ 0). L'horizon du DCF reste fixé à 5 ans et n'est pas proposé : avec un seul taux de croissance, il n'a pas d'effet sur la valeur. La page **`/admin`** permet, avec `ADMIN_TOKEN` (60 requêtes par 15 minutes) :
+
+- de saisir les comptes par période (exercices et intermédiaires, montants en millions de FCFA), avec un formulaire propre à la grille sectorielle du titre ; une valeur saisie n'est jamais écrasée par l'import Sika, et un écart de plus de 1 % est signalé ;
+- d'enregistrer les opérations sur titres (fractionnement, attribution gratuite), qui ajustent les montants par action antérieurs ; une opération n'est acceptée qu'une fois effective (date d'effet au plus tard aujourd'hui) ;
+- de consulter les détachements de dividende dont le montant n'a pas pu être rapproché (« Détachements à vérifier ») ; la liste est recalculée à chaque rechargement, aucune action ne les marque comme vérifiés ;
+- de générer par IA (Gemini + Google Search) une proposition de profil qualitatif sourcée (activités, concurrence, stratégie, risques), de la corriger, de choisir les sources conservées puis de la valider ou la rejeter ; seul un profil validé est publié (10 générations par heure) ;
+- de consulter le journal des saisies du titre.
+
+Détails : `docs/PLAN_ANALYSE_FONDAMENTALE.md`. Manuel de l'administrateur (mode d'emploi de `/admin`) : `docs/Admin.md`.
+
+> La composition BRVM 30 doit être mise à jour manuellement dans le dépôt après une révision trimestrielle officielle, puis les données de référence (`data/brvm30-composition.json`, `data/stocks_cache.json`) doivent être validées avant mise en production. Le seed de secours (`DEFAULT_BRVM_30_STOCKS`) est dérivé automatiquement de `data/brvm30-composition.json` : aucun prix ni dividende n'est écrit en dur dans le code.
 
 ### 2.1 Surveillance de la composition (`BRVM_30_AVIS_URL`)
 
@@ -99,11 +154,11 @@ Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.
 
 Une extraction valide est stockée comme **candidate** (`pendingComposition`) et exposée dans `GET /api/brvm30/stocks` (`compositionUpdate`). Elle n'est jamais appliquée automatiquement : la composition active continue d'être servie, et une bannière « Nouvelle composition détectée » s'affiche avec les entrants et sortants.
 
-La confirmation est une action d'opérateur authentifiée (jeton `CRON_SECRET`, jamais embarqué dans le bundle) :
+La confirmation est une action d'opérateur authentifiée par `ADMIN_TOKEN` (jamais embarqué dans le bundle, limitée à 5 essais par 15 minutes). Elle se fait sur la page **`/admin`**, sans lien depuis l'interface publique, ou en ligne de commande :
 
 ```bash
 curl -X POST https://<domaine>/api/brvm30/confirm-composition \
-  -H "Authorization: Bearer $CRON_SECRET" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"id":"<identifiant de la candidate>"}'
 ```
@@ -121,7 +176,40 @@ npm run dev
 
 Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes sont configurées :
 - `0 1 * * *` (`/api/brvm30/sync`) : Synchronisation quotidienne des cotations.
-- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de dividendes.
+- `0 2 * * *` (`/api/brvm30/sync-dividends-cron`) : Synchronisation quotidienne d'un lot de **5 titres** : d'abord ceux qui n'ont encore aucun historique de dividendes, puis la suite du cycle (les 30 titres sont repassés en 6 jours au plus). Pour chaque titre, le lot lit la page cotation puis les pages Société, Historiques et Événements (≈ 4 s par titre mesurées le 03/12/2026). Il cesse de lancer de nouveaux titres après 40 s, et une page de plus n'est lancée que si elle peut finir avant 55 s : il reste sous la limite de 60 s des fonctions Vercel.
+
+Les deux routes existent aussi sur le serveur Express local (même table de routes) et se déclenchent à la main avec le jeton :
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/brvm30/sync
+```
+
+Les routes sont déclarées dans `lib/brvm/routes.ts`. Chaque chemin a en plus un fichier Vercel d'une ligne dans `api/` (`export default toVercelHandler("<chemin>")`), placé selon le chemin (`:symbol` → `[symbol].ts`) :
+- **nouveau chemin** : ajouter la route dans `routes.ts` et créer le fichier `api/…` correspondant ;
+- **chemin modifié** : modifier `routes.ts`, puis déplacer ou renommer le fichier `api/…` et mettre à jour le chemin passé à `toVercelHandler` ;
+- **dernière méthode d'un chemin supprimée** : supprimer aussi son fichier `api/…` (une méthode supprimée parmi d'autres ne demande que `routes.ts`).
+
+Le test `tests/routes.test.ts` vérifie que `api/` et `routes.ts` restent alignés.
+
+Après le premier déploiement du Sprint 2, purger une fois les caches écrits sans expiration (ancien hash des descriptions et analyses de BOC) :
+
+```bash
+npm run cache:purge -- --legacy --bulletins
+```
+
+Après le premier déploiement du Sprint 3, supprimer une fois les descriptions non sourcées mises en cache auparavant (elles ne sont plus lues) :
+
+```bash
+npm run cache:purge -- --legacy-descriptions
+```
+
+Après le déploiement de l'analyse fondamentale, dans `/admin` (jeton opérateur) :
+
+1. saisir les opérations sur titres connues : **SNTS**, fractionnement 10 pour 1 au **26/10/2026** (facteur 10), et **BOAB**, attribution gratuite 1 pour 1 de 2024 (facteur 2, date à relever sur l'avis BRVM) ;
+2. recharger ces deux titres (bouton « Recharger » de leur fiche), puis contrôler « Détachements à vérifier ». Résultat attendu : **SNTS** n'en a plus aucun ; **BOAB** garde 2022 et 2023, laissés signalés volontairement (l'écart avec la page cotation n'est pas expliqué par le seul facteur 2, et chaque rechargement recalcule ce signalement). L'étape est terminée quand la liste de BOAB ne contient que 2022 et 2023 ; tout autre détachement signalé indique une opération sur titres manquante ou mal datée ;
+3. préciser le périmètre (consolidés ou sociaux) des exercices importés de Sika au fil des saisies.
+
+En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId` ; l'erreur complète est journalisée côté serveur avec le même identifiant (l'interface affiche ses 8 premiers caractères : « réf. … »).
 
 ---
 
@@ -130,7 +218,10 @@ Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes so
 | Commande | Description |
 |---|---|
 | `npm run dev` | Serveur de développement (Express + Vite) |
-| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) |
+| `npm run lint` | Type-check TypeScript (`tsc --noEmit`) puis ESLint ; échoue sur toute erreur (les avertissements ne bloquent pas). Exécuté par la CI |
+| `npm run lint:eslint` | ESLint seul (TypeScript + règles des hooks React) |
+| `npm run cache:purge -- <options>` | Purge des caches IA dans Redis (descriptions, analyses de BOC, liste des BOC) ; sans option, affiche l'usage |
+| `npm run check:sectors` | Diagnostic : compare les secteurs scrapés sur brvm.org à ceux de `data/brvm30-composition.json` (code de sortie 1 en cas d'écart) |
 | `npm test` | Suite de tests unitaires Vitest |
 | `npm run build` | Compilation frontend Vite |
 | `npm run start` | Serveur de production Express |
@@ -140,4 +231,4 @@ Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes so
 
 ## Avertissement
 
-Les données affichées et les analyses générées par l'IA sont fournies à titre informatif uniquement.
+Les données affichées, les analyses générées par l'IA et les résultats du simulateur de valorisation sont fournis à titre informatif uniquement ; ils ne constituent pas un conseil en investissement.

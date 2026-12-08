@@ -3,13 +3,13 @@ import { normalizeCountryCode, processStockDividends } from "../lib/brvm/process
 import { parseDividendsFromHtml, mergeScrapedQuotes } from "../lib/brvm/scrape";
 import { validateBulletinUrlForDateCode } from "../lib/brvm/bulletins";
 import { DEFAULT_BRVM_30_STOCKS, DEFAULT_SYMBOL_SECTOR_MAP, BRVM_30_COMPOSITION } from "../lib/brvm/constants";
-import { reconcileState } from "../lib/brvm/store";
+import { buildSeedState, reconcileState } from "../lib/brvm/store";
 import { checkRateLimit } from "../lib/brvm/http";
 import stocksCache from "../data/stocks_cache.json";
 
 describe("BRVM Unit Tests", () => {
-  it("Conformity to official BRVM 30 composition (Avis n°191-2026)", () => {
-    expect(BRVM_30_COMPOSITION.avis).toBe("191-2026");
+  it("Conformity to official BRVM 30 composition (Avis n°289-2026)", () => {
+    expect(BRVM_30_COMPOSITION.avis).toBe("289-2026");
     expect(BRVM_30_COMPOSITION.stocks.length).toBe(30);
 
     const compositionSymbols = BRVM_30_COMPOSITION.stocks.map((s) => s.symbol).sort();
@@ -23,6 +23,68 @@ describe("BRVM Unit Tests", () => {
     for (const sym of compositionSymbols) {
       expect(DEFAULT_SYMBOL_SECTOR_MAP[sym]).toBeDefined();
     }
+
+    // The seed is derived from the composition: same name, country and sector.
+    for (const entry of BRVM_30_COMPOSITION.stocks) {
+      const seed = DEFAULT_BRVM_30_STOCKS.find((s) => s.symbol === entry.symbol);
+      expect(seed).toMatchObject({ name: entry.name, country: entry.country, sector: entry.sector });
+    }
+  });
+
+  it("never ships invented market data (audit A-04)", () => {
+    // Repository seed: no price, no dividend, every stock pending.
+    for (const seed of DEFAULT_BRVM_30_STOCKS) {
+      expect(seed.source).toBe("pending");
+      expect(seed.currentPrice).toBeNull();
+      expect(seed.high).toBeNull();
+      expect(seed.low).toBeNull();
+      expect(seed.variation).toBeNull();
+      expect(seed.dividends).toEqual([]);
+    }
+
+    // Seed cache file: a pending stock never carries a price or a dividend.
+    for (const cached of stocksCache.stocks.filter((s) => s.source === "pending")) {
+      expect(cached.currentPrice).toBeNull();
+      expect(cached.dividends).toEqual([]);
+    }
+
+    // Without data/stocks_cache.json, nothing is served as a priced fallback.
+    const seeded = buildSeedState(null);
+    expect(seeded.stocks).toHaveLength(30);
+    for (const stock of seeded.stocks) {
+      expect(stock.source).toBe("pending");
+      expect(stock.currentPrice).toBeNull();
+      expect(stock.dividends).toEqual([]);
+      expect(stock.streak).toBe(0);
+      expect(stock.dividendStatus).toBe("aucun");
+    }
+  });
+
+  it("reconcileState never fills a pending stock with seed dividends (audit A-04)", () => {
+    const pendingBicb = {
+      name: "BICI Bénin",
+      symbol: "BICB",
+      country: "bj",
+      sector: "Services Financiers",
+      currentPrice: null,
+      high: null,
+      low: null,
+      variation: null,
+      dividends: [],
+      streak: 0,
+      latestDividend: 0,
+      lastUpdated: "",
+      source: "pending" as const,
+    };
+    // An outdated composition version forces the reconciliation path.
+    const reconciled = reconcileState({ stocks: [pendingBicb], lastSync: "", compositionVersion: "191-2026" });
+    const bicb = reconciled.stocks.find((s) => s.symbol === "BICB");
+
+    expect(bicb?.source).toBe("pending");
+    expect(bicb?.currentPrice).toBeNull();
+    expect(bicb?.dividends).toEqual([]);
+    expect(bicb?.streak).toBe(0);
+    expect(bicb?.dividendStatus).toBe("aucun");
   });
 
   beforeEach(() => {
@@ -226,7 +288,7 @@ describe("BRVM Unit Tests", () => {
     };
 
     const reconciled = reconcileState(legacyState);
-    expect(reconciled.compositionVersion).toBe("191-2026");
+    expect(reconciled.compositionVersion).toBe("289-2026");
     expect(reconciled.stocks.length).toBe(30);
 
     // CBIB converted to CBIBF and preserved existing price
@@ -309,17 +371,19 @@ describe("BRVM Unit Tests", () => {
 
     // Key 1: 10 calls allowed
     for (let i = 0; i < 10; i++) {
-      expect(await checkRateLimit(testKey1, 10)).toBe(true);
+      expect(await checkRateLimit("desc", testKey1)).toBe(true);
     }
     // 11th call denied
-    expect(await checkRateLimit(testKey1, 10)).toBe(false);
+    expect(await checkRateLimit("desc", testKey1)).toBe(false);
 
     // Key 2 is independent and still allowed
-    expect(await checkRateLimit(testKey2, 10)).toBe(true);
+    expect(await checkRateLimit("desc", testKey2)).toBe(true);
   });
 
   it("mergeScrapedQuotes updates matching stock quotes accurately", () => {
-    const seed = DEFAULT_BRVM_30_STOCKS.map((s) => processStockDividends(s));
+    const seed = DEFAULT_BRVM_30_STOCKS.map((s) =>
+      processStockDividends(s)
+    );
     const scraped = [
       {
         symbol: "SNTS",
@@ -339,29 +403,43 @@ describe("BRVM Unit Tests", () => {
     expect(snts?.source).toBe("scraped");
   });
 
-  it("never backfills a pending ticker with seed dividends during reconciliation", () => {
-    const pending = (stocksCache.stocks as { symbol: string; source: string }[]).find((s) => s.source === "pending");
-    expect(pending).toBeDefined();
-    const reconciled = reconcileState({
-      stocks: stocksCache.stocks as never,
-      lastSync: "",
-      compositionVersion: "old-version",
-    });
-    const stock = reconciled.stocks.find((s) => s.symbol === pending!.symbol);
-    expect(stock?.source).toBe("pending");
-    expect(stock?.dividends).toEqual([]);
-    expect(stock?.streak).toBe(0);
-  });
+  it("lastUpdated only changes when scraped data is applied (audit M-01)", () => {
+    vi.setSystemTime(new Date("2026-11-30T12:00:00.000Z"));
+    const base = {
+      name: "Sonatel Sénégal",
+      symbol: "SNTS",
+      country: "sn",
+      sector: "Télécommunications",
+      currentPrice: 3500,
+      high: 3500,
+      low: 3500,
+      variation: 0,
+      dividends: [],
+      streak: 0,
+      latestDividend: 0,
+      lastUpdated: "2026-09-28T10:00:00.000Z",
+      source: "scraped" as const,
+    };
+    const other = { ...base, name: "Orange CI", symbol: "ORAC", country: "ci" };
 
-  it("only refreshes lastUpdated when scraped quotes are applied", () => {
-    const old = "2025-01-01T00:00:00.000Z";
-    const seed = DEFAULT_BRVM_30_STOCKS.map((s) => ({ ...processStockDividends(s), lastUpdated: old }));
+    // Plain processing keeps the stored value.
+    expect(processStockDividends(base).lastUpdated).toBe("2026-09-28T10:00:00.000Z");
+    // A stock never synchronized stays without date.
+    expect(buildSeedState(null).stocks.every((s) => s.lastUpdated === "")).toBe(true);
+
+    // Only the matched stock receives the synchronization date.
+    const syncedAt = "2026-11-30T11:59:00.000Z";
     const merged = mergeScrapedQuotes(
-      seed,
-      [{ symbol: "SNTS", country: "sn", currentPrice: 32000, high: 32500, low: 31800, variation: 2.5 }],
-      DEFAULT_SYMBOL_SECTOR_MAP
+      [base, other],
+      [{ symbol: "SNTS", country: "sn", currentPrice: 3600, high: 3600, low: 3575, variation: 0.7 }],
+      DEFAULT_SYMBOL_SECTOR_MAP,
+      syncedAt
     );
-    expect(merged.find((s) => s.symbol === "SNTS")?.lastUpdated).not.toBe(old);
-    expect(merged.find((s) => s.symbol === "SGBC")?.lastUpdated).toBe(old);
+    expect(merged.find((s) => s.symbol === "SNTS")?.lastUpdated).toBe(syncedAt);
+    expect(merged.find((s) => s.symbol === "ORAC")?.lastUpdated).toBe("2026-09-28T10:00:00.000Z");
+
+    // Reconciliation keeps the stored value.
+    const reconciled = reconcileState({ stocks: [base], lastSync: "", compositionVersion: "191-2026" });
+    expect(reconciled.stocks.find((s) => s.symbol === "SNTS")?.lastUpdated).toBe("2026-09-28T10:00:00.000Z");
   });
 });

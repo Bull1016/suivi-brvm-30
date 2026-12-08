@@ -1,0 +1,21 @@
+name: CI
+
+on: [pull_request, push]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Non bloquant pour l'instant (audit A-06) : les vulnérabilités restantes
+      # exigent une montée majeure de @vercel/node, planifiée plus tard.
+      - run: npm audit --audit-level=high
+        continue-on-error: true
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

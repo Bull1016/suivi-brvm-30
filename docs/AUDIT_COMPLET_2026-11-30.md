@@ -213,19 +213,23 @@ Sans Redis, tout fonctionne en mémoire (l'état repart du seed à chaque redém
 
 ## 5. Référence de l'API
 
-| Route | Méthode | Auth | Rate limit | Cache HTTP | Express | Vercel |
-|---|---|---|---|---|---|---|
-| `/api/brvm30/stocks` | GET | — | — | `s-maxage=60, swr=30` | ✅ | ✅ (toute méthode acceptée) |
-| `/api/brvm30/sync` | POST | — | `sync:<ip>` (Express) / `<ip>` (Vercel) + cooldown global 2 min | — | ✅ | ✅ |
-| `/api/brvm30/sync` | GET | `Bearer CRON_SECRET` | — | — | ❌ absent | ✅ (cron 01:00) |
-| `/api/brvm30/sync-dividends/:symbol` | POST | — | `divs:<ip>` | — | ✅ | ✅ |
-| `/api/brvm30/sync-dividends-cron` | GET/POST | `Bearer CRON_SECRET` | — | — | ❌ absent | ✅ (cron 02:00) |
-| `/api/brvm30/company-description/:symbol/:country` | GET | — | `desc:<ip>` (sur cache manquant) | — | ✅ | ✅ |
-| `/api/brvm30/confirm-composition` | POST `{id}` | `Bearer CRON_SECRET` | ❌ aucun | — | ✅ | ✅ |
-| `/api/brvm/bulletins` | GET | — | — | `s-maxage=300, swr=60` | ✅ | ✅ |
-| `/api/brvm/analyze-bulletin/:date?url=` | GET | — | `boc:<ip>` (sur cache manquant) | — | ✅ | ✅ |
+> **Mis à jour au Sprint 2 (M-02, M-03)** : toutes les routes sont déclarées une seule fois dans `lib/brvm/routes.ts` ; `server.ts` et les fichiers `api/` en sont générés (`lib/brvm/adapters.ts`). Express et Vercel exposent donc les mêmes routes, avec la même auth, les mêmes clés de rate limit, le même 405 et le même format d'erreur.
 
-Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les services renvoient `{ status, body }` et les adaptateurs se contentent de les relayer — **c'est le bon patron, à conserver**.
+| Route | Méthode | Auth | Rate limit | Cache HTTP |
+|---|---|---|---|---|
+| `/api/brvm30/stocks` | GET | — | — | `s-maxage=60, swr=30` |
+| `/api/brvm30/sync` | POST | — | `sync:<ip>` + cooldown global 2 min | — |
+| `/api/brvm30/sync` | GET | `Bearer CRON_SECRET` | — | — (cron 01:00) |
+| `/api/brvm30/sync-dividends/:symbol` | POST | — | `divs:<ip>` | — |
+| `/api/brvm30/sync-dividends-cron` | GET/POST | `Bearer CRON_SECRET` | — | — (cron 02:00) |
+| `/api/brvm30/company-description/:symbol/:country` | GET | — | `desc:<ip>` (sur cache manquant) | — |
+| `/api/brvm30/confirm-composition` | POST `{id}` | `Bearer ADMIN_TOKEN` | `confirm:<ip>` (5 / 15 min) | — |
+| `/api/brvm/bulletins` | GET | — | — | `s-maxage=300, swr=60` |
+| `/api/brvm/analyze-bulletin/:date?url=` | GET | — | `boc:<ip>` (sur cache manquant) | — |
+
+Toute autre méthode sur ces chemins renvoie 405 avec l'en-tête `Allow`. Les erreurs ne sont jamais mises en cache (`Cache-Control: no-store`).
+
+Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les services renvoient `{ status, body }` et les adaptateurs se contentent de les relayer — **c'est le bon patron, à conserver**. Une erreur inattendue renvoie un message générique et un `errorId`, l'erreur complète n'étant que journalisée (M-03).
 
 ---
 
@@ -238,10 +242,12 @@ Format de réponse : toujours `{ success: boolean, message?: string, ... }`. Les
 | `brvm:state` | JSON | `BrvmState` complet : 30 titres + `lastSync` + métadonnées de composition | aucun |
 | `brvm:syncing` | string `"1"` | Verrou de synchro | 90 s |
 | `brvm:sectors` | JSON | Carte symbole → secteur (scrapée) | aucun |
-| `brvm:descriptions` | hash | `SYMB.pays` → description | aucun |
+| `brvm:description:<SYMB.pays>` | string | Description d'entreprise (IA ou seed) | **30 j** (Sprint 2) |
+| `brvm:descriptions` | hash | Ancien format, sans expiration : à supprimer avec `npm run cache:purge -- --legacy` | aucun |
 | `brvm:div-cursor` | number | Position du lot de dividendes | aucun |
-| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **aucun** (permanent) |
-| clés `@upstash/ratelimit` | — | Fenêtres glissantes (+ analytics activées) | gérées par la lib |
+| `brvm:bulletin:<AAAAMMJJ>` | JSON | Analyse IA + sources | **30 j** (Sprint 2) ; les analyses écrites avant le Sprint 2 n'ont pas d'expiration : à supprimer avec `npm run cache:purge -- --bulletins` |
+| `brvm:bulletins` | JSON | Liste des 30 derniers BOC + date de scraping, partagée entre instances | **1 h** (Sprint 2) |
+| `ratelimit:<profil>:*` | — | Fenêtres glissantes, un limiteur par profil (`sync`, `divs`, `desc`, `boc` : 10/min ; `confirm` : 5/15 min), sans analytics | gérées par la lib |
 
 ### 6.2 Modèle `BrvmState` (`lib/brvm/types.ts`)
 
@@ -538,33 +544,44 @@ Ajouter un script `npm run test:coverage` (`vitest run --coverage`) pour suivre 
 
 ## 11. Feuille de route recommandée
 
+> **Suivi au 01/12/2026** (vérifié sur `main` au commit `ed8f8e1`) : `npm run lint` (tsc + ESLint) ✅, `npm test` ✅ 182/182 (21 fichiers), `npm run build` ✅. Un seul point reste ouvert : la protection de `main` (B-05).
+
 ### Sprint 0 — Stabiliser (½ journée)
-- [ ] A-01 import manquant
-- [ ] B-05 CI GitHub Actions + protection de `main`
-- [ ] A-06 `npm audit fix`
-- [ ] A-03 vérifier l'avis n°289 et mettre à jour la composition si nécessaire
-- [ ] B-01 archiver `agents/`, corriger le README
+> Réalisé selon [SPRINT_0_PLAN.md](SPRINT_0_PLAN.md).
+- [x] A-01 import manquant (PR #22)
+- [ ] B-05 CI GitHub Actions + protection de `main` — CI en place (`.github/workflows/ci.yml`, PR #23) ; **reste à faire : protéger `main`** avec la CI obligatoire (l'API GitHub répond « Branch not protected »)
+- [x] A-06 `npm audit fix` (PR #24, Vite 6.4.6) — restent 8 vulnérabilités (4 hautes : `path-to-regexp`, `@fastify/busboy`) dans `@vercel/node`, corrigibles seulement par une montée majeure ; l'audit reste non bloquant en CI
+- [x] A-03 vérifier l'avis n°289 et mettre à jour la composition si nécessaire (PR #25 : composition 289-2026 appliquée, version lue depuis l'API dans `BentoMetrics`)
+- [x] B-01 archiver `agents/`, corriger le README (PR #26 : `agents/` et `brvm30.pdf` supprimés, bloc `.env` aligné sur `.env.example`)
 
 ### Sprint 1 — Intégrité des données (2–3 jours)
-- [ ] A-04 supprimer les données inventées + test
-- [ ] A-02 verrou atomique + sérialisation des écritures
-- [ ] M-01 `lastUpdated` fiable
-- [ ] A-05 jeton opérateur dédié + rate limit + comparaison à temps constant
-- [ ] Fixtures HTML pour les scrapers
+> Réalisé selon [SPRINT_1_PLAN.md](SPRINT_1_PLAN.md) (PR #27).
+- [x] A-04 supprimer les données inventées + test (seed dérivé de `brvm30-composition.json`, titres `pending` sans prix ni dividende)
+- [x] A-02 verrou atomique + sérialisation des écritures (`SET NX EX` avec jeton, verrou mémoire sans Redis)
+- [x] M-01 `lastUpdated` fiable
+- [x] A-05 jeton opérateur dédié + rate limit + comparaison à temps constant (`ADMIN_TOKEN`, `timingSafeEqual`, 5 essais / 15 min, page `/admin`)
+- [x] Fixtures HTML pour les scrapers (`tests/fixtures/`)
 
 ### Sprint 2 — Maintenabilité (3–4 jours)
-- [ ] M-02 table de routes unique Express/Vercel
-- [ ] M-08 découpage de `App.tsx` en hooks (ou TanStack Query)
-- [ ] M-11 types partagés, prix nullables
-- [ ] B-04 ESLint
-- [ ] M-04 / M-05 rate limit par profil, TTL des caches IA
+> Réalisé selon [PLAN_SPRINT_2.md](PLAN_SPRINT_2.md).
+- [x] M-02 table de routes unique Express/Vercel (`lib/brvm/routes.ts`)
+- [x] M-03 messages d'erreur génériques + `errorId` (ajouté au sprint)
+- [x] M-08 découpage de `App.tsx` en hooks maison (`src/hooks/`)
+- [x] M-11 types partagés, prix nullables
+- [x] B-04 ESLint, bloquant sur les erreurs dans `npm run lint`
+- [x] M-04 / M-05 rate limit par profil, TTL des caches IA, `npm run cache:purge`
 
 ### Sprint 3 — Qualité produit
-- [ ] M-06 descriptions sourcées
-- [ ] M-10 en-têtes de sécurité
-- [ ] M-12 cadence des dividendes
-- [ ] Découper `brvm:state` en clés par titre
-- [ ] Fonctionnalités du catalogue `agents/Claude/FEATURES.md` (export CSV, mode sombre, comparateur…)
+> Réalisé selon [PLAN_SPRINT_3.md](PLAN_SPRINT_3.md) (PR #30).
+- [x] M-06 descriptions sourcées (Google Search + mention « Généré par IA »)
+- [x] M-10 en-têtes de sécurité (`helmet` + `vercel.json`)
+- [x] M-12 cadence des dividendes (lot de 5, priorité aux titres sans historique)
+- [x] Découper `brvm:state` en clés par titre (`brvm:meta` + `brvm:stock:<SYMB>`)
+- [x] Fonctionnalités du catalogue `agents/Claude/FEATURES.md` (export CSV, mode sombre, comparateur…) — ces trois-là livrées ; le reste du catalogue (FEAT-01 à FEAT-10, FEAT-12) a été mis hors périmètre
+
+### Hors feuille de route
+- [x] B-02 : `metadata.json` et `scripts/*.js` supprimés ; `check-sectors.ts` couvre les 30 titres et devient `npm run check:sectors`.
+- [ ] A-06 (suite) : montée majeure de `@vercel/node`, puis Vite 7/8 et Express 5.
 
 ---
 
@@ -604,15 +621,28 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/brvm30/sync
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://<domaine>/api/brvm30/sync-dividends-cron
 ```
-En local, ces routes GET n'existent pas (voir M-02) : utiliser `POST /api/brvm30/sync`.
+Depuis le Sprint 2 (M-02), ces routes existent aussi en local : remplacer `https://<domaine>` par `http://127.0.0.1:3000`.
 
 ### 12.4 Diagnostiquer un scraper cassé
-1. `npx tsx scripts/check-sectors.ts` pour les secteurs.
+1. `npm run check:sectors` pour les secteurs (compare les 30 titres de la composition).
 2. Pour les cotations, écrire un script court appelant `scrapeSikaQuotes()` et compter les titres appariés (référence au 30/11/2026 : 49 extraits, 30/30 appariés).
 3. Si Sika a changé ses colonnes, ajuster les index dans `scrapeSikaQuotes` **et** enregistrer la nouvelle page en fixture de test.
 
 ### 12.5 Inspecter / réinitialiser Redis
-Depuis la console Upstash : `GET brvm:state`, `DEL brvm:syncing` (verrou bloqué), `DEL brvm:bulletin:AAAAMMJJ` (analyse erronée), `HDEL brvm:descriptions SYMB.pays`. Supprimer `brvm:state` force un réensemencement depuis `data/stocks_cache.json`.
+Depuis la console Upstash : `GET brvm:state`, `DEL brvm:syncing` (verrou bloqué). Supprimer `brvm:state` force un réensemencement depuis `data/stocks_cache.json`.
+
+Depuis le Sprint 2 (M-05), les caches IA se purgent sans la console, avec les variables Redis dans l'environnement ou `.env` :
+
+```bash
+npm run cache:purge -- --bulletin 20261127     # une analyse de BOC erronée
+npm run cache:purge -- --description SNTS.sn   # une description erronée
+npm run cache:purge -- --descriptions --bulletins --bulletin-list
+npm run cache:purge -- --legacy --bulletins    # une fois après le déploiement du Sprint 2
+```
+
+Après le déploiement du Sprint 2, cette commande unique est **obligatoire** : `--legacy` supprime l'ancien hash des descriptions, et `--bulletins` les analyses de BOC écrites sans expiration avant le Sprint 2 (même clé `brvm:bulletin:<AAAAMMJJ>`, que le TTL ne rattrape pas). Les analyses supprimées sont régénérées à la demande, sous rate limit.
+
+Une description présente dans `data/company_descriptions.json` est remise en cache à la lecture suivante : pour la corriger, modifier aussi ce fichier.
 
 ### 12.6 Conventions observées
 - Code et identifiants en anglais, messages utilisateur et commentaires métier en français.

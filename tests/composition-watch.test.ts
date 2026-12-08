@@ -307,7 +307,10 @@ describe("Composition watch (rapport, section 3.1-3.3)", () => {
     // New ticker: no invented price, no invented dividend, clearly marked as pending.
     const added = merged[1];
     expect(added.source).toBe("pending");
-    expect(added.currentPrice).toBe(0);
+    expect(added.currentPrice).toBeNull();
+    expect(added.high).toBeNull();
+    expect(added.low).toBeNull();
+    expect(added.variation).toBeNull();
     expect(added.dividends).toEqual([]);
     expect(added.latestDividend).toBe(0);
     expect(added.sector).toBe("Industriels");

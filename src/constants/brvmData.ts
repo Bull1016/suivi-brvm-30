@@ -1,4 +1,13 @@
 import composition from "../../data/brvm30-composition.json" with { type: "json" };
+import type { DividendStatus } from "@/lib/brvm/types";
+
+/** Short French labels of the dividend statuses (CSV export, comparator). */
+export const DIVIDEND_STATUS_LABELS: Record<DividendStatus, string> = {
+  a_jour: "À jour",
+  en_attente: "En attente",
+  interrompu: "Interrompu",
+  aucun: "Aucun",
+};
 
 export interface SectorDetail {
   id: number;

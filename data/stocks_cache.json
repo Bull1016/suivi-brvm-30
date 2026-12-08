@@ -873,38 +873,6 @@
       "source": "pending"
     },
     {
-      "name": "Eviosys Packaging Siem Côte d'Ivoire",
-      "symbol": "SEMC",
-      "country": "ci",
-      "currentPrice": null,
-      "high": null,
-      "low": null,
-      "variation": null,
-      "dividends": [],
-      "sector": "Industriels",
-      "streak": 0,
-      "dividendStatus": "en_attente",
-      "latestDividend": null,
-      "lastUpdated": "2026-09-28T10:24:25.432Z",
-      "source": "pending"
-    },
-    {
-      "name": "NEI-CEDA Côte d'Ivoire",
-      "symbol": "NEIC",
-      "country": "ci",
-      "currentPrice": null,
-      "high": null,
-      "low": null,
-      "variation": null,
-      "dividends": [],
-      "sector": "Consommation Discrétionnaire",
-      "streak": 0,
-      "dividendStatus": "en_attente",
-      "latestDividend": null,
-      "lastUpdated": "2026-09-28T10:24:25.651Z",
-      "source": "pending"
-    },
-    {
       "name": "Orange Côte d'Ivoire",
       "symbol": "ORAC",
       "country": "ci",
@@ -937,22 +905,6 @@
       "source": "pending"
     },
     {
-      "name": "Société d'Etudes et de Travaux pour l'Afrique (SETAO CI)",
-      "symbol": "STAC",
-      "country": "ci",
-      "currentPrice": null,
-      "high": null,
-      "low": null,
-      "variation": null,
-      "dividends": [],
-      "sector": "Industriels",
-      "streak": 0,
-      "dividendStatus": "en_attente",
-      "latestDividend": null,
-      "lastUpdated": "2026-09-28T10:24:26.316Z",
-      "source": "pending"
-    },
-    {
       "name": "Société Ivoirienne de Tabacs (SITAB CI)",
       "symbol": "STBC",
       "country": "ci",
@@ -966,22 +918,6 @@
       "dividendStatus": "en_attente",
       "latestDividend": null,
       "lastUpdated": "2026-09-28T10:24:26.533Z",
-      "source": "pending"
-    },
-    {
-      "name": "Sucrivoire Côte d'Ivoire",
-      "symbol": "SCRC",
-      "country": "ci",
-      "currentPrice": null,
-      "high": null,
-      "low": null,
-      "variation": null,
-      "dividends": [],
-      "sector": "Consommation de Base",
-      "streak": 0,
-      "dividendStatus": "en_attente",
-      "latestDividend": null,
-      "lastUpdated": "2026-09-28T10:24:26.741Z",
       "source": "pending"
     },
     {
@@ -999,8 +935,68 @@
       "latestDividend": null,
       "lastUpdated": "2026-09-28T10:24:26.938Z",
       "source": "pending"
+    },
+    {
+      "name": "Loterie Nationale du Bénin",
+      "symbol": "LNBB",
+      "country": "bj",
+      "currentPrice": null,
+      "high": null,
+      "low": null,
+      "variation": null,
+      "dividends": [],
+      "sector": "Consommation Discrétionnaire",
+      "streak": 0,
+      "dividendStatus": "aucun",
+      "latestDividend": null,
+      "source": "pending"
+    },
+    {
+      "name": "Onatel Burkina Faso",
+      "symbol": "ONTBF",
+      "country": "bf",
+      "currentPrice": null,
+      "high": null,
+      "low": null,
+      "variation": null,
+      "dividends": [],
+      "sector": "Télécommunications",
+      "streak": 0,
+      "dividendStatus": "aucun",
+      "latestDividend": null,
+      "source": "pending"
+    },
+    {
+      "name": "Vivo Energy Côte d'Ivoire",
+      "symbol": "SHEC",
+      "country": "ci",
+      "currentPrice": null,
+      "high": null,
+      "low": null,
+      "variation": null,
+      "dividends": [],
+      "sector": "Énergie",
+      "streak": 0,
+      "dividendStatus": "aucun",
+      "latestDividend": null,
+      "source": "pending"
+    },
+    {
+      "name": "Solibra Côte d'Ivoire",
+      "symbol": "SLBC",
+      "country": "ci",
+      "currentPrice": null,
+      "high": null,
+      "low": null,
+      "variation": null,
+      "dividends": [],
+      "sector": "Consommation de Base",
+      "streak": 0,
+      "dividendStatus": "aucun",
+      "latestDividend": null,
+      "source": "pending"
     }
   ],
   "lastSyncTime": "2026-09-28T10:23:29.619Z",
-  "compositionVersion": "191-2026"
+  "compositionVersion": "289-2026"
 }

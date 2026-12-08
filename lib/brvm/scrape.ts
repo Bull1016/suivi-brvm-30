@@ -1,7 +1,8 @@
 import * as cheerio from "cheerio";
-import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP } from "./constants.js";
+import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
-import { SCRAPE_HEADERS, type DividendHistory, type StockData } from "./types.js";
+import { BusinessError } from "./errors.js";
+import type { DividendHistory, Shareholder, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
 async function fetchHtmlWithTimeout(
@@ -130,7 +131,7 @@ export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
     const tds = $(tr).find("td");
     if (tds.length < 8) return;
 
-    const cleanText = (elem: cheerio.Cheerio<any>) =>
+    const cleanText = (elem: ReturnType<typeof $>) =>
       elem.text().replace(/\s+/g, "").replace(/&nbsp;/g, "").replace("%", "").trim();
 
     const highText = cleanText($(tds[2]));
@@ -158,11 +159,12 @@ export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
   return scrapedStocks;
 }
 
-/** Merges scraped quotations into the existing stock collection. */
+/** Merges scraped quotations into the existing stock collection; only matched stocks get `syncedAt`. */
 export function mergeScrapedQuotes(
   existing: StockData[],
   scraped: ScrapedQuote[],
-  sectorMap: Record<string, string>
+  sectorMap: Record<string, string>,
+  syncedAt: string = new Date().toISOString()
 ): StockData[] {
   return existing.map((existingStock) => {
     const quote = scraped.find(
@@ -181,7 +183,8 @@ export function mergeScrapedQuotes(
         source: "scraped",
         lastUpdated: new Date().toISOString(),
       },
-      sectorMap
+      sectorMap,
+      syncedAt
     );
   });
 }
@@ -196,16 +199,305 @@ export function dividendsForRollingWindow(parsed: DividendHistory[]): DividendHi
   });
 }
 
-/** Scrapes and normalizes dividend history for one listed stock. */
-export async function scrapeStockDividends(symbol: string, country: string): Promise<DividendHistory[]> {
+/**
+ * Scrapes and normalizes dividend history for one listed stock. When `page` is given, the
+ * downloaded quote page is stored in `page.html`, so its other tables can be read without
+ * a second request (plan phase 2: 52-week range and beta).
+ */
+export async function scrapeStockDividends(
+  symbol: string,
+  country: string,
+  page?: { html?: string }
+): Promise<DividendHistory[]> {
   const url = `https://www.sikafinance.com/marches/cotation_${symbol}.${country}`;
   const { response, html } = await fetchHtmlWithTimeout(url);
   if (!response.ok) {
     throw new Error(`Failed to fetch cotation detail: HTTP ${response.status}`);
   }
+  if (page) page.html = html;
   const parsed = parseDividendsFromHtml(html);
   if (parsed.length === 0) {
-    throw new Error("Aucun tableau de dividendes n'a pu être extrait de la page.");
+    throw new BusinessError("Aucun tableau de dividendes n'a pu être extrait de la page.");
   }
   return dividendsForRollingWindow(parsed);
+}
+
+// ---------------------------------------------------------------------------
+// Fundamental analysis pages (docs/PLAN_ANALYSE_FONDAMENTALE.md, phase 2).
+// Rows and columns are found by their label, never by position.
+// ---------------------------------------------------------------------------
+
+/** Lowercase label without accents, apostrophes or extra spaces, for label matching. */
+export function normalizeLabel(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[’'`]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Parses a French number ("1 334 874", "22,47%", "-2,73 %", "4 100 000 MFCFA"); null when absent. */
+export function parseFrenchNumber(text: string | undefined | null): number | null {
+  if (!text) return null;
+  const match = text.replace(/[\s\u00a0\u202f]/g, "").match(/-?\d+(?:[.,]\d+)?/);
+  if (!match) return null;
+  const value = Number(match[0].replace(",", "."));
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Converts "dd/mm/yyyy" to an ISO date; null when the text is not such a date. */
+export function frenchDateToIso(text: string): string | null {
+  const match = text.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
+}
+
+/** One fiscal year of the Sika company page, in MFCFA (per-share amounts in FCFA). */
+export type SikaCompanyYear = {
+  year: number;
+  revenue: number | null;
+  netIncome: number | null;
+  eps: number | null;
+  dps: number | null;
+};
+
+/** Content of the Sika company page (/marches/societe/<SYMB>.<pays>). */
+export type SikaCompanyPage = {
+  sharesOutstanding: number | null;
+  floatPct: number | null;
+  executives: string | null;
+  shareholders: Shareholder[];
+  years: SikaCompanyYear[];
+};
+
+/** Rows of the key figures table, by normalized label. */
+const COMPANY_ROWS: Record<string, keyof Omit<SikaCompanyYear, "year">> = {
+  "chiffre d'affaires": "revenue",
+  "resultat net": "netIncome",
+  bnpa: "eps",
+  dividende: "dps",
+};
+
+/** Parses the Sika company page; null when neither the profile nor the key figures are found. */
+export function parseCompanyPage(html: string): SikaCompanyPage | null {
+  if (!html) return null;
+  const $ = cheerio.load(html);
+
+  /** Text following a bold label such as "Nombre de titres :". */
+  const labelled = (label: string): { text: string; html: string } | null => {
+    let found: { text: string; html: string } | null = null;
+    $("p").each((_, p) => {
+      const bold = $(p).find("b").first();
+      if (!bold.length || !normalizeLabel(bold.text()).startsWith(label)) return;
+      const clone = $(p).clone();
+      clone.find("b").first().remove();
+      found = { text: clone.text().trim(), html: clone.html() ?? "" };
+      return false;
+    });
+    return found;
+  };
+
+  const shares = labelled("nombre de titres");
+  const float = labelled("flottant");
+  const executivesHtml = labelled("dirigeants")?.html ?? null;
+  const executives = executivesHtml
+    ? cheerio
+        .load(`<div>${executivesHtml.replace(/<br\s*\/?>/gi, "\n")}</div>`)("div")
+        .text()
+        .split("\n")
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join(" ; ")
+    : null;
+
+  const shareholders: Shareholder[] = ($("#lstActionnaires").text() || "")
+    .split(";")
+    .map((entry) => {
+      const [name, pct] = entry.split("*");
+      return { name: (name ?? "").trim(), pct: parseFrenchNumber(pct) };
+    })
+    .filter((s): s is Shareholder => s.name.length > 0 && s.pct !== null);
+
+  const years: SikaCompanyYear[] = [];
+  $("table").each((_, table) => {
+    const headers = $(table).find("thead tr").first().find("th, td").map((__, c) => $(c).text().trim()).get();
+    const yearColumns = headers
+      .map((text, index) => ({ index, year: /^\d{4}$/.test(text) ? Number(text) : null }))
+      .filter((c): c is { index: number; year: number } => c.year !== null);
+    if (yearColumns.length === 0) return;
+    const rows = new Map<string, string[]>();
+    $(table).find("tbody tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text()).get();
+      if (cells.length > 0) rows.set(normalizeLabel(cells[0]), cells);
+    });
+    if (![...Object.keys(COMPANY_ROWS)].some((label) => rows.has(label))) return;
+    for (const { index, year } of yearColumns) {
+      const entry: SikaCompanyYear = { year, revenue: null, netIncome: null, eps: null, dps: null };
+      for (const [label, field] of Object.entries(COMPANY_ROWS)) {
+        entry[field] = parseFrenchNumber(rows.get(label)?.[index]);
+      }
+      years.push(entry);
+    }
+    return false;
+  });
+
+  const sharesOutstanding = parseFrenchNumber(shares?.text);
+  const floatPct = parseFrenchNumber(float?.text);
+  if (sharesOutstanding === null && years.length === 0) return null;
+  return { sharesOutstanding, floatPct, executives: executives || null, shareholders, years: years.sort((a, b) => a.year - b.year) };
+}
+
+/** 52-week range and beta read from the quote page (/marches/cotation_<SYMB>.<pays>). */
+export type SikaQuoteProfile = { high52w: number | null; low52w: number | null; beta1y: number | null };
+
+/** Parses the "1 an" row of the periods table and the "Beta 1 an" row of the quote page. */
+export function parseQuoteProfile(html: string): SikaQuoteProfile | null {
+  if (!html) return null;
+  const $ = cheerio.load(html);
+  const profile: SikaQuoteProfile = { high52w: null, low52w: null, beta1y: null };
+  $("table").each((_, table) => {
+    const headers = $(table).find("tr").first().find("th, td").map((__, c) => normalizeLabel($(c).text())).get();
+    const highIndex = headers.indexOf("plus haut");
+    const lowIndex = headers.indexOf("plus bas");
+    $(table).find("tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text()).get();
+      if (cells.length === 0) return;
+      const label = normalizeLabel(cells[0]);
+      if (label === "beta 1 an") profile.beta1y = parseFrenchNumber(cells[1]);
+      if (label === "1 an" && highIndex > 0 && lowIndex > 0) {
+        profile.high52w = parseFrenchNumber(cells[highIndex]);
+        profile.low52w = parseFrenchNumber(cells[lowIndex]);
+      }
+    });
+  });
+  return profile.high52w === null && profile.low52w === null && profile.beta1y === null ? null : profile;
+}
+
+/** Average volume over the sessions of the Sika history page (/marches/historiques/<SYMB>.<pays>). */
+export type SikaHistory = { avgVolume: number; sessions: number };
+
+/** Parses the history table; the average uses every session listed (≈ 3 months). */
+export function parseHistoryPage(html: string): SikaHistory | null {
+  if (!html) return null;
+  const $ = cheerio.load(html);
+  const volumes: number[] = [];
+  $("table").each((_, table) => {
+    const headers = $(table).find("tr").first().find("th, td").map((__, c) => normalizeLabel($(c).text())).get();
+    const volumeIndex = headers.indexOf("volume titres");
+    if (volumeIndex < 0 || headers[0] !== "date") return;
+    $(table).find("tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text()).get();
+      if (cells.length <= volumeIndex || !frenchDateToIso(cells[0])) return;
+      const volume = parseFrenchNumber(cells[volumeIndex]);
+      if (volume !== null && volume >= 0) volumes.push(volume);
+    });
+    return false;
+  });
+  if (volumes.length === 0) return null;
+  return { avgVolume: Math.round(volumes.reduce((a, b) => a + b, 0) / volumes.length), sessions: volumes.length };
+}
+
+/** Dividend detachment read from the Sika events page, before its tax basis is known. */
+export type SikaDividendEvent = { exDate: string; paymentDate?: string; amount: number };
+
+/**
+ * Parses the dividend detachments of the events page (/marches/events/<SYMB>.<pays>).
+ * The period "du <ex-date> au <payment date>" gives both dates (phase 0, §10.3). Returns
+ * null when the events table is missing or when a detachment row cannot be read (no date or
+ * amount, e.g. "Montant : -"), so that the stored events are kept; [] when the table is
+ * readable and lists no detachment.
+ */
+export function parseEventsPage(html: string): SikaDividendEvent[] | null {
+  if (!html) return null;
+  const $ = cheerio.load(html);
+  let events: SikaDividendEvent[] | null = null;
+  $("table").each((_, table) => {
+    const headers = $(table).find("tr").first().find("th, td").map((__, c) => normalizeLabel($(c).text())).get();
+    const eventIndex = headers.indexOf("evenement");
+    if (eventIndex < 0 || headers[0] !== "date") return;
+    const commentIndex = headers.indexOf("commentaires");
+    const found: SikaDividendEvent[] = [];
+    let unreadable = false;
+    $(table).find("tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text().replace(/\s+/g, " ").trim()).get();
+      if (cells.length <= eventIndex || !normalizeLabel(cells[eventIndex]).startsWith("detachement du dividende")) return;
+      const dates = cells[0].match(/\d{2}\/\d{2}\/\d{4}/g) ?? [];
+      const exDate = dates[0] ? frenchDateToIso(dates[0]) : null;
+      const amountMatch = (commentIndex >= 0 ? cells[commentIndex] : cells.join(" ")).match(/montant\s*:\s*([\d\s.,]+)/i);
+      const amount = parseFrenchNumber(amountMatch?.[1]);
+      if (!exDate || amount === null) {
+        unreadable = true;
+        return false;
+      }
+      if (amount <= 0) return;
+      const paymentDate = dates[1] ? frenchDateToIso(dates[1]) : null;
+      found.push(paymentDate ? { exDate, paymentDate, amount } : { exDate, amount });
+    });
+    events = unreadable ? null : found;
+    return false;
+  });
+  return events;
+}
+
+/** Parsed fundamental pages of one stock; a null block was missing, unreadable or skipped. */
+export type ScrapedFundamentals = {
+  company: SikaCompanyPage | null;
+  quote: SikaQuoteProfile | null;
+  history: SikaHistory | null;
+  events: SikaDividendEvent[] | null;
+  /** Why a block is null (HTTP error, missing table, time budget). */
+  errors: string[];
+};
+
+/** Upper bound of one page download, used to decide whether a page still fits the budget. */
+export const PAGE_TIMEOUT_MS = 15_000;
+
+/**
+ * Downloads and parses the company, history and events pages of one stock, one after the
+ * other. A page is skipped when it could not finish before `deadline` (epoch ms); a failed
+ * page leaves its block null without stopping the others. `quoteHtml` is the quote page
+ * already downloaded with the dividends.
+ */
+export async function scrapeStockFundamentals(
+  symbol: string,
+  country: string,
+  { quoteHtml, deadline }: { quoteHtml?: string; deadline?: number } = {}
+): Promise<ScrapedFundamentals> {
+  const result: ScrapedFundamentals = {
+    company: null,
+    quote: quoteHtml ? parseQuoteProfile(quoteHtml) : null,
+    history: null,
+    events: null,
+    errors: [],
+  };
+  if (!result.quote) result.errors.push("cotation: tableau des périodes absent");
+
+  const pages = [
+    { name: "societe", url: `https://www.sikafinance.com/marches/societe/${symbol}.${country}` },
+    { name: "historiques", url: `https://www.sikafinance.com/marches/historiques/${symbol}.${country}` },
+    { name: "events", url: `https://www.sikafinance.com/marches/events/${symbol}.${country}` },
+  ] as const;
+
+  for (const page of pages) {
+    if (deadline !== undefined && Date.now() + PAGE_TIMEOUT_MS > deadline) {
+      result.errors.push(`${page.name}: budget de temps atteint`);
+      continue;
+    }
+    try {
+      const { response, html } = await fetchHtmlWithTimeout(page.url, PAGE_TIMEOUT_MS);
+      if (!response.ok) {
+        result.errors.push(`${page.name}: HTTP ${response.status}`);
+        continue;
+      }
+      if (page.name === "societe") result.company = parseCompanyPage(html);
+      if (page.name === "historiques") result.history = parseHistoryPage(html);
+      if (page.name === "events") result.events = parseEventsPage(html);
+      const parsed = { societe: result.company, historiques: result.history, events: result.events }[page.name];
+      if (parsed === null) result.errors.push(`${page.name}: tableau introuvable ou illisible`);
+    } catch (error) {
+      result.errors.push(`${page.name}: ${error instanceof Error ? error.name : "erreur"}`);
+    }
+  }
+  return result;
 }
