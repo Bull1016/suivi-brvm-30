@@ -1,5 +1,5 @@
 export const formatPrice = (price: number): string => {
-  if (price === undefined || price === null || isNaN(price)) return "0 FCFA";
+  if (price === undefined || price === null || isNaN(price)) return "—";
   const formatted = new Intl.NumberFormat("fr-FR", {
     minimumFractionDigits: price % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,

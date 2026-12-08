@@ -86,7 +86,8 @@ export function processStockDividends(
     streak: consecutiveYears,
     dividendStatus,
     latestDividend,
-    lastUpdated: new Date().toISOString(),
-    source: stock.source === "pending" ? "pending" : stock.source || "fallback",
+    // Keep the timestamp of the last applied market data; callers set it when they apply scraped data.
+    lastUpdated: stock.lastUpdated || new Date().toISOString(),
+    source: stock.source || "fallback",
   };
 }

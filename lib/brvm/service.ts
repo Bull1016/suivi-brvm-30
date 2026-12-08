@@ -171,7 +171,7 @@ export async function syncDividendsForSymbol(symbol: string, callerIp?: string) 
   try {
     const dividends = await scrapeStockDividends(stock.symbol, stock.country);
     const updatedStock = processStockDividends(
-      { ...stock, dividends, source: "scraped" },
+      { ...stock, dividends, lastUpdated: new Date().toISOString() },
       sectorMap
     );
     const stocks = [...state.stocks];
@@ -213,7 +213,7 @@ export async function syncDividendsBatch(batchSize = 2) {
     try {
       const dividends = await scrapeStockDividends(stock.symbol, stock.country);
       stocks[index] = processStockDividends(
-        { ...stock, dividends, source: "scraped" },
+        { ...stock, dividends, lastUpdated: new Date().toISOString() },
         sectorMap
       );
       updated.push(stock.symbol);

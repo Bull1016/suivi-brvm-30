@@ -51,8 +51,13 @@ export function queryParam(value: string | string[] | undefined): string {
   return value ?? "";
 }
 
+/** Returns the caller IP of a Vercel request, as set by the platform. */
+export function getVercelCallerIp(req: { headers?: HeaderMap; socket?: { remoteAddress?: string } }): string | undefined {
+  return headerValue(req.headers, "x-vercel-forwarded-for") || req.socket?.remoteAddress;
+}
+
 /** Checks whether a request carries valid Vercel cron authorization. */
-export function isCronAuthorized(req: { method?: string; headers?: HeaderMap }): boolean {
+export function isCronAuthorized(req: { headers?: HeaderMap }): boolean {
   const secret = process.env.CRON_SECRET;
   const authHeader = headerValue(req.headers, "authorization");
 

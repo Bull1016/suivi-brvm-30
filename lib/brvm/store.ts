@@ -166,7 +166,11 @@ export function reconcileState(stored: BrvmState): BrvmState {
       name: seed.name,
       country: seed.country,
       sector: seed.sector || existing.sector,
-      dividends: existing.dividends?.length ? existing.dividends : seed.dividends,
+      // A pending ticker has no real history yet: never backfill it with seed dividends (R-01).
+      dividends:
+        existing.dividends?.length || existing.source === "pending"
+          ? existing.dividends ?? []
+          : seed.dividends,
     };
     return processStockDividends(merged);
   });
@@ -389,7 +393,3 @@ export async function saveBulletinAnalysis(
   }
 }
 
-/** Reports whether Redis persistence is configured. */
-export function hasRedis(): boolean {
-  return getRedis() !== null;
-}
