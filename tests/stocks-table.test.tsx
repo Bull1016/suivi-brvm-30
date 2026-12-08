@@ -1,4 +1,3 @@
-import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { StocksTable } from "../src/components/StocksTable";

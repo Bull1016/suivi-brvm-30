@@ -99,10 +99,9 @@ export function validateCompositionPayload(payload: unknown): CompositionValidat
 
 /** Downloads an avis so a broken link is detected before spending a model call. */
 export async function downloadAvisPdf(url: string): Promise<void> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
-  const response = await fetch(url, { headers: SCRAPE_HEADERS, signal: controller.signal });
-  clearTimeout(timeoutId);
+  // The timeout also covers the body read: a slow server must not stall the sync.
+  const signal = AbortSignal.timeout(15000);
+  const response = await fetch(url, { headers: SCRAPE_HEADERS, signal });
   if (!response.ok) {
     throw new Error(`Téléchargement de l'avis impossible (HTTP ${response.status}).`);
   }

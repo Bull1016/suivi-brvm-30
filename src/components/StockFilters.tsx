@@ -197,7 +197,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
               onChange={(e) => setSelectedCountry(e.target.value)}
               className="h-full bg-white border-2 border-ink text-xs font-bold font-mono text-ink px-2.5 sm:px-3 pr-6 sm:pr-7 focus:ring-2 focus:ring-blue-500 outline-none cursor-pointer"
             >
-              <option value="ALL">Pays: Tous ({stocksFilteredByOthers.length})</option>
+              <option value="ALL">Pays: Tous ({stocksForCountryCounts.length})</option>
               {Object.entries(COUNTRIES_MAP).map(([code, data]) => {
                 const count = stocksForCountryCounts.filter((s) => s.country === code).length;
                 return (
@@ -387,7 +387,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
                 onChange={(e) => setSelectedCountry(e.target.value)}
                 className="w-full h-9 bg-white border-2 border-ink text-xs font-bold font-mono px-2.5"
               >
-                <option value="ALL">Tous les pays ({stocksFilteredByOthers.length})</option>
+                <option value="ALL">Tous les pays ({stocksForCountryCounts.length})</option>
                 {Object.entries(COUNTRIES_MAP).map(([code, data]) => {
                   const count = stocksForCountryCounts.filter((s) => s.country === code).length;
                   return (

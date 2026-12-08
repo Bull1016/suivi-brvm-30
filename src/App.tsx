@@ -188,6 +188,8 @@ export default function App() {
               onSelectBulletin={setSelectedBulletin}
               onRefreshBulletins={fetchBulletins}
             />
+            {/* Mounted only when the tab is open so the lazy Markdown chunk is not fetched on page load. */}
+            {activeTab === "BULLETINS" && (
             <Suspense fallback={
               <div className="lg:col-span-8 bg-white border-2 border-ink p-8 font-mono text-xs text-ink">
                 Chargement du module d'analyse…
@@ -203,6 +205,7 @@ export default function App() {
                 onRunAnalysis={runBulletinAnalysis}
               />
             </Suspense>
+            )}
         </div>
       </main>
 

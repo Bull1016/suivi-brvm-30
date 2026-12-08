@@ -996,7 +996,3 @@ export async function saveCachedBulletinList(list: CachedBulletinList): Promise<
   }
 }
 
-/** Reports whether Redis persistence is configured. */
-export function hasRedis(): boolean {
-  return getRedis() !== null;
-}
