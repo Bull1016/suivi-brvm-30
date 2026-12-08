@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { isCronAuthorized, checkRateLimit } from "../../lib/brvm/http.js";
+import { isCronAuthorized, checkRateLimit, getVercelCallerIp } from "../../lib/brvm/http.js";
 import { syncQuotations } from "../../lib/brvm/service.js";
 
 /** Synchronizes BRVM quotations for manual requests or authorized cron invocations. */
@@ -11,17 +11,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(401).json({ success: false, message: "Non autorisé." });
     }
   } else if (method === "POST") {
-    const platformIp = req.headers["x-vercel-forwarded-for"];
-    const callerIp = (Array.isArray(platformIp) ? platformIp[0] : platformIp) || req.socket.remoteAddress;
-    if (!(await checkRateLimit(callerIp))) {
+    // Same per-endpoint key as the Express server (`sync:<ip>`).
+    if (!(await checkRateLimit(`sync:${getVercelCallerIp(req)}`))) {
       return res.status(429).json({ success: false, message: "Trop de requêtes. Veuillez patienter avant d'effectuer une nouvelle synchronisation." });
     }
   } else {
     return res.status(405).json({ success: false, message: "Méthode non autorisée." });
   }
 
-  const result = await syncQuotations();
-  return res.status(result.status).json(result.body);
+  try {
+    const result = await syncQuotations();
+    return res.status(result.status).json(result.body);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ success: false, message: "Erreur lors de la synchronisation." });
+  }
 }
 
 export const config = {

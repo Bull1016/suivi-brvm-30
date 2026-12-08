@@ -177,8 +177,9 @@ export function mergeScrapedQuotes(
         currentPrice: quote.currentPrice || existingStock.currentPrice,
         high: quote.high || quote.currentPrice || existingStock.high,
         low: quote.low || quote.currentPrice || existingStock.low,
-        variation: quote.variation !== undefined ? quote.variation : existingStock.variation,
+        variation: quote.variation,
         source: "scraped",
+        lastUpdated: new Date().toISOString(),
       },
       sectorMap
     );

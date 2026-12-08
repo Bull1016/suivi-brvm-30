@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
-import { StockData, BRVMResponse } from "./types";
+import { StockData, BRVMResponse, PendingComposition } from "./types";
 import {
   DEFAULT_SYMBOL_SECTOR_FALLBACK
 } from "./constants/brvmData";
@@ -34,6 +34,7 @@ export default function App() {
   const [lastSync, setLastSync] = useState<string>("");
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [brvm30Url, setBrvm30Url] = useState<string>("");
+  const [compositionVersion, setCompositionVersion] = useState<string | undefined>(undefined);
   const [compositionUpdate, setCompositionUpdate] = useState<PendingComposition | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{
@@ -172,13 +173,14 @@ export default function App() {
       // Append cache buster parameter to bypass stale proxy caches (NEW-11)
       const res = await fetch(`/api/brvm30/stocks?t=${Date.now()}`);
       if (!res.ok) throw new Error("Erreur de récupération des données");
-      const data: BRVMResponse & { brvm30Url?: string } = await res.json();
+      const data: BRVMResponse = await res.json();
       if (requestSequence !== stocksRequestSequenceRef.current) return;
       if (data.success) {
         setStocks(data.stocks);
         setLastSync(data.lastSync);
         setIsSyncing(data.isSyncing);
         if (data.brvm30Url) setBrvm30Url(data.brvm30Url);
+        setCompositionVersion(data.compositionVersion);
         setCompositionUpdate(data.compositionUpdate ?? null);
 
         if (selectedStockRef.current) {
@@ -573,7 +575,7 @@ export default function App() {
           hidden={activeTab !== "STOCKS"}
         >
             {/* KPI bento cards */}
-            <BentoMetrics stats={stats} brvm30Url={brvm30Url} />
+            <BentoMetrics stats={stats} brvm30Url={brvm30Url} compositionVersion={compositionVersion} />
 
             {/* Search + filters toolbar */}
             <StockFilters
@@ -627,6 +629,8 @@ export default function App() {
               onSelectBulletin={setSelectedBulletin}
               onRefreshBulletins={fetchBulletins}
             />
+            {/* Mounted only when the tab is open so the lazy Markdown chunk is not fetched on page load. */}
+            {activeTab === "BULLETINS" && (
             <Suspense fallback={
               <div className="lg:col-span-8 bg-white border-2 border-[#141414] p-8 font-mono text-xs text-[#141414]">
                 Chargement du module d'analyse…
@@ -642,6 +646,7 @@ export default function App() {
                 onRunAnalysis={runBulletinAnalysis}
               />
             </Suspense>
+            )}
         </div>
       </main>
 

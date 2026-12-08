@@ -338,4 +338,30 @@ describe("BRVM Unit Tests", () => {
     expect(snts?.currentPrice).toBe(32000);
     expect(snts?.source).toBe("scraped");
   });
+
+  it("never backfills a pending ticker with seed dividends during reconciliation", () => {
+    const pending = (stocksCache.stocks as { symbol: string; source: string }[]).find((s) => s.source === "pending");
+    expect(pending).toBeDefined();
+    const reconciled = reconcileState({
+      stocks: stocksCache.stocks as never,
+      lastSync: "",
+      compositionVersion: "old-version",
+    });
+    const stock = reconciled.stocks.find((s) => s.symbol === pending!.symbol);
+    expect(stock?.source).toBe("pending");
+    expect(stock?.dividends).toEqual([]);
+    expect(stock?.streak).toBe(0);
+  });
+
+  it("only refreshes lastUpdated when scraped quotes are applied", () => {
+    const old = "2025-01-01T00:00:00.000Z";
+    const seed = DEFAULT_BRVM_30_STOCKS.map((s) => ({ ...processStockDividends(s), lastUpdated: old }));
+    const merged = mergeScrapedQuotes(
+      seed,
+      [{ symbol: "SNTS", country: "sn", currentPrice: 32000, high: 32500, low: 31800, variation: 2.5 }],
+      DEFAULT_SYMBOL_SECTOR_MAP
+    );
+    expect(merged.find((s) => s.symbol === "SNTS")?.lastUpdated).not.toBe(old);
+    expect(merged.find((s) => s.symbol === "SGBC")?.lastUpdated).toBe(old);
+  });
 });

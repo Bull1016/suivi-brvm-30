@@ -75,21 +75,12 @@ npm install
 ```
 
 ### 2. Variables d'environnement
-Créez un fichier `.env` :
-```env
-PORT=3000
-GEMINI_API_KEY=votre_cle_api_gemini_ici
-GEMINI_MODEL=gemini-3.6-flash
-BRVM_30_URL=https://www.sikafinance.com/docs/brvm-30-composition-de-l-indice-brvm-30.pdf
-BRVM_30_AVIS_URL=https://www.brvm.org/sites/default/files/avis-191-2026.pdf
-COMPOSITION_RETRY_DELAY_SECONDS=3600
-KV_REST_API_URL=
-KV_REST_API_TOKEN=
-CRON_SECRET=
-HOST=127.0.0.1
-TRUST_PROXY=0
-REVERSE_PROXY=false
+Copiez le modèle commenté puis renseignez au moins `GEMINI_API_KEY` :
+```bash
+cp .env.example .env
 ```
+
+Variables principales : `GEMINI_API_KEY`, `GEMINI_MODEL`, `BRVM_30_URL` (lien du bouton « Composition PDF »), `BRVM_30_AVIS_URL` (avis surveillé, voir §2.1), `COMPOSITION_RETRY_DELAY_SECONDS`, `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`), `CRON_SECRET`, `PORT`, `HOST`, `TRUST_PROXY`, `REVERSE_PROXY`. [`.env.example`](.env.example) fait référence.
 
 Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.0.0.0` pour un accès conteneur/VM. `TRUST_PROXY` est désactivé par défaut. Ne le régler sur le nombre exact de sauts de proxy de confiance (par exemple `1`) avec `REVERSE_PROXY=true` que derrière un proxy qui nettoie `X-Forwarded-For`, avec accès direct à Express bloqué. Sans cette confirmation, la confiance proxy reste désactivée ; un simple avertissement ne suffit pas.
 
@@ -143,6 +134,7 @@ Conformément à [`vercel.json`](vercel.json), deux tâches cron quotidiennes so
 | `npm test` | Suite de tests unitaires Vitest |
 | `npm run build` | Compilation frontend Vite |
 | `npm run start` | Serveur de production Express |
+| `npm run check:sectors` | Compare les secteurs codés à ceux publiés sur brvm.org (réseau requis) |
 
 ---
 

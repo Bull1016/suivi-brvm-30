@@ -8,9 +8,11 @@ interface BentoMetricsProps {
     dividendEligibleCount: number;
   };
   brvm30Url?: string;
+  /** Active composition avis (e.g. "191-2026"), as returned by /api/brvm30/stocks. */
+  compositionVersion?: string;
 }
 
-export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url }) => {
+export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, compositionVersion }) => {
   return (
     <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6 mb-6">
       {/* Card 1: Stocks count */}
@@ -22,7 +24,7 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url }) 
           {stats.count} / 30
         </h3>
         <div className="flex items-center space-x-1 mt-1 text-xs text-[#141414]/80 font-mono">
-          <span>Composition officielle (Avis 191-2026)</span>
+          <span>Composition officielle{compositionVersion ? ` (Avis ${compositionVersion})` : ""}</span>
           {brvm30Url && (
             <a
               href={brvm30Url}
@@ -30,7 +32,7 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url }) 
               rel="noopener noreferrer"
               aria-label="Voir le PDF officiel BRVM 30"
               className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-rose-700 hover:text-rose-900 ml-1 font-bold"
-              title="Voir l'Avis BRVM n°191-2026"
+              title="Voir l'avis officiel de composition"
             >
               <FileText className="w-3.5 h-3.5" />
             </a>
