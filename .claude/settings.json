@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "tonen": {
+      "source": {
+        "source": "github",
+        "repo": "tonenapp/tonen-plugin"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": {
+    "tonen@tonen": true
+  }
+}
