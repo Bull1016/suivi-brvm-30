@@ -11,6 +11,7 @@ import {
   stockAuditLog,
   updateQualitative,
   stockFundamentals,
+  sectorPeers,
   syncQuotations,
   updateCorporateActions,
 } from "./service.js";
@@ -137,12 +138,16 @@ export const ROUTES: readonly RouteDefinition[] = [
         : missingParam("Symbole ou pays manquant."),
   },
   {
+    // "?view=peers": the stocks of the same sector (PER and beta comparators of the stock page),
+    // served by the same function to stay within the 12 functions of the Vercel Hobby plan.
     method: "GET",
     path: "/api/brvm30/fundamentals/:symbol",
     cacheControl: "s-maxage=60, stale-while-revalidate=30",
     errorMessage: "Impossible de charger l'analyse fondamentale.",
-    handle: async ({ params }) =>
-      params.symbol ? stockFundamentals(params.symbol) : missingParam("Symbole manquant."),
+    handle: async ({ params, query }) => {
+      if (!params.symbol) return missingParam("Symbole manquant.");
+      return query.view === "peers" ? sectorPeers(params.symbol) : stockFundamentals(params.symbol);
+    },
   },
   {
     // Operator manual entry (plan phase 3): ADMIN_TOKEN, rate limited before the token check.
