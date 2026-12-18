@@ -19,6 +19,8 @@ vi.mock("../lib/brvm/service", () => ({
   companyDescription: vi.fn(),
   listBulletins: vi.fn(),
   analyzeBulletin: vi.fn(),
+  stockFundamentals: vi.fn(),
+  sectorPeers: vi.fn(),
 }));
 
 const mocked = vi.mocked(service);
@@ -98,6 +100,23 @@ describe("Route table coherence (audit M-02)", () => {
       expect(module.default.routePath).toBe(routePathOfFile(file));
       expect(module.config).toEqual({ maxDuration: 60 });
     }
+  });
+
+  it("stays within the 12 serverless functions of the Vercel Hobby plan", () => {
+    expect(apiFiles().length).toBeLessThanOrEqual(12);
+  });
+
+  it("serves the sector comparators from the fundamentals function (?view=peers)", async () => {
+    mocked.stockFundamentals.mockResolvedValue({ status: 200, body: { success: true, kind: "fundamentals" } } as never);
+    mocked.sectorPeers.mockResolvedValue({ status: 200, body: { success: true, kind: "peers" } } as never);
+    const handler = toVercelHandler("/api/brvm30/fundamentals/:symbol");
+    const peers = fakeResponse();
+    await handler(fakeRequest({ query: { symbol: "SNTS", view: "peers" } }), peers);
+    expect(peers.body).toEqual({ success: true, kind: "peers" });
+    expect(mocked.sectorPeers).toHaveBeenCalledWith("SNTS");
+    const own = fakeResponse();
+    await handler(fakeRequest({ query: { symbol: "SNTS" } }), own);
+    expect(own.body).toEqual({ success: true, kind: "fundamentals" });
   });
 
   it("every Vercel cron path is a GET route protected by CRON_SECRET", () => {

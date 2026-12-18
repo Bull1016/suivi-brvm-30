@@ -382,7 +382,7 @@ describe("GET /api/brvm30/fundamentals/:symbol", () => {
   });
 });
 
-describe("GET /api/brvm30/sector-peers/:symbol", () => {
+describe("GET /api/brvm30/fundamentals/:symbol?view=peers", () => {
   it("answers 404 for a symbol outside the index", async () => {
     const { service } = await load();
     expect((await service.sectorPeers("ZZZZ")).status).toBe(404);

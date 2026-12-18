@@ -363,7 +363,7 @@ export interface SectorAggregates {
   betaCount: number;
 }
 
-/** Body returned by GET /api/brvm30/sector-peers/:symbol. */
+/** Body returned by GET /api/brvm30/fundamentals/:symbol?view=peers. */
 export interface SectorPeersResponse {
   success: true;
   symbol: string;

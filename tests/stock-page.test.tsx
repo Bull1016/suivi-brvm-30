@@ -222,12 +222,12 @@ describe("Sector comparators (PER, beta)", () => {
     const data = boab();
     const peers: SectorPeersResponse = { success: true, symbol: "BOAB", sector: "Services Financiers", peers: BANK_PEERS, aggregates: sectorAggregates(BANK_PEERS) };
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
-      new Response(JSON.stringify(url.includes("sector-peers") ? peers : data), { status: 200 })
+      new Response(JSON.stringify(url.includes("view=peers") ? peers : data), { status: 200 })
     );
     vi.stubGlobal("fetch", fetchMock);
     const { findByRole, getByRole, queryByRole } = render(<StockPage symbol="BOAB" />);
     await findByRole("heading", { level: 1, name: "Bank Of Africa Bénin" });
-    expect(fetchMock.mock.calls.some(([url]) => url.includes("sector-peers"))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("view=peers"))).toBe(false);
 
     fireEvent.click(getByRole("button", { name: /Comparer le PER/ }));
     const dialog = within(await findByRole("dialog", { name: /PER — secteur Services Financiers/ }));
@@ -251,6 +251,6 @@ describe("Sector comparators (PER, beta)", () => {
     const betaDialog = within(await findByRole("dialog", { name: /Bêta 1 an/ }));
     expect(betaDialog.getByText("Bêta médian du secteur")).toBeTruthy();
     expect(betaDialog.getAllByText("0,6")).toHaveLength(2);
-    expect(fetchMock.mock.calls.filter(([url]) => url.includes("sector-peers"))).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes("view=peers"))).toHaveLength(1);
   });
 });

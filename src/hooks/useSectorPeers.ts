@@ -4,7 +4,7 @@ import { apiErrorMessage } from "../utils/api";
 import { isAbortError } from "../utils/abort";
 
 /**
- * Loads GET /api/brvm30/sector-peers/:symbol once `enabled` (the first time a comparator opens),
+ * Loads GET /api/brvm30/fundamentals/:symbol?view=peers once `enabled` (the first time a comparator opens),
  * then keeps the result for that symbol. A new symbol or an unmount aborts the request in flight.
  */
 export function useSectorPeers(symbol: string, enabled: boolean) {
@@ -20,7 +20,7 @@ export function useSectorPeers(symbol: string, enabled: boolean) {
     setError(null);
     (async () => {
       try {
-        const res = await fetch(`/api/brvm30/sector-peers/${encodeURIComponent(symbol)}`, { signal: controller.signal });
+        const res = await fetch(`/api/brvm30/fundamentals/${encodeURIComponent(symbol)}?view=peers`, { signal: controller.signal });
         const body = await res.json();
         if (!res.ok || !body.success) throw new Error(apiErrorMessage(body, "Chargement de la comparaison impossible."));
         setData(body as SectorPeersResponse);
