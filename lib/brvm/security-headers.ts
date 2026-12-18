@@ -5,14 +5,15 @@ import helmet from "helmet";
  * Content-Security-Policy of the application (audit M-10). The same directives are
  * declared in vercel.json, maintained separately; tests/security-headers.test.ts checks both.
  * Google Fonts stays allowed; `'unsafe-inline'` styles are required by `motion`.
+ * https://tonen.app serves the Tonen feedback bar (script, styles, fonts, API and websocket).
  */
 export const CSP_DIRECTIVES: Record<string, string[]> = {
   "default-src": ["'self'"],
-  "script-src": ["'self'"],
-  "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-  "font-src": ["'self'", "https://fonts.gstatic.com"],
+  "script-src": ["'self'", "https://tonen.app"],
+  "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://tonen.app"],
+  "font-src": ["'self'", "https://fonts.gstatic.com", "https://tonen.app"],
   "img-src": ["'self'", "data:"],
-  "connect-src": ["'self'"],
+  "connect-src": ["'self'", "https://tonen.app", "wss://tonen.app"],
   "object-src": ["'none'"],
   "base-uri": ["'self'"],
   "form-action": ["'self'"],
