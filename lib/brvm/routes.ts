@@ -11,6 +11,7 @@ import {
   stockAuditLog,
   updateQualitative,
   stockFundamentals,
+  sectorPeers,
   syncQuotations,
   updateCorporateActions,
 } from "./service.js";
@@ -143,6 +144,14 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Impossible de charger l'analyse fondamentale.",
     handle: async ({ params }) =>
       params.symbol ? stockFundamentals(params.symbol) : missingParam("Symbole manquant."),
+  },
+  {
+    // PER and beta comparators of the stock page: the stocks of the same sector.
+    method: "GET",
+    path: "/api/brvm30/sector-peers/:symbol",
+    cacheControl: "s-maxage=60, stale-while-revalidate=30",
+    errorMessage: "Impossible de charger la comparaison sectorielle.",
+    handle: async ({ params }) => (params.symbol ? sectorPeers(params.symbol) : missingParam("Symbole manquant.")),
   },
   {
     // Operator manual entry (plan phase 3): ADMIN_TOKEN, rate limited before the token check.

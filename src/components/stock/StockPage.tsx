@@ -1,6 +1,7 @@
 import React from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { useFundamentals } from "../../hooks/useFundamentals";
+import { useSectorPeers } from "../../hooks/useSectorPeers";
 import { COUNTRIES_MAP } from "../../constants/brvmData";
 import { ThemeToggle } from "../ThemeToggle";
 import { ProvenanceLegend } from "./Provenance";
@@ -13,6 +14,7 @@ import {
   RatiosSection,
 } from "./StockSections";
 import { ValuationSimulator } from "./ValuationSimulator";
+import { SectorComparator, type ComparedMetric } from "./SectorComparator";
 
 /** Sections of the page, in reading order (plan phase 5). */
 const SECTIONS = [
@@ -40,6 +42,9 @@ const BackLink: React.FC = () => (
  */
 export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
   const { data, error, isLoading, notFound } = useFundamentals(symbol);
+  const [compared, setCompared] = React.useState<ComparedMetric | null>(null);
+  const peers = useSectorPeers(symbol, compared !== null);
+  const closeComparator = React.useCallback(() => setCompared(null), []);
 
   React.useEffect(() => {
     document.title = data ? `${data.symbol} — ${data.name} | Analyse fondamentale` : `${symbol} | Analyse fondamentale`;
@@ -115,13 +120,14 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
 
             <ProvenanceLegend />
 
-            <MarketSection data={data} />
+            <MarketSection data={data} onCompare={setCompared} />
             <FinancialsSection data={data} />
-            <RatiosSection data={data} />
+            <RatiosSection data={data} onCompare={setCompared} />
             <DividendsSection data={data} />
             <ProfileSection data={data} />
             <ValuationSimulator data={data} />
             <CompletenessSection data={data} />
+            <SectorComparator metric={compared} data={peers.data} isLoading={peers.isLoading} error={peers.error} onClose={closeComparator} />
 
             <p className="text-ink/70">
               Informations à caractère indicatif, issues de Sika Finance et de saisies d'opérateurs : ce n'est pas un conseil en

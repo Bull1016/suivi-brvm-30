@@ -330,6 +330,49 @@ export interface FundamentalsResponse {
   analysis: FundamentalAnalysis;
 }
 
+/** One stock of a sector, as compared on the stock page (PER and beta comparators). */
+export interface SectorPeer {
+  symbol: string;
+  name: string;
+  country: string;
+  /** In millions of FCFA; null without a price or a share count. */
+  marketCap: number | null;
+  /** PER on the current price and the latest annual accounts; null when missing or not meaningful. */
+  per: number | null;
+  /** Why the PER is null ("non significatif (résultat net)"), when it is not meaningful. */
+  perNote?: string;
+  /** Year of the accounts behind the PER. */
+  perYear: number | null;
+  /** One-year beta from Sika. */
+  beta1y: number | null;
+}
+
+/** Sector-level aggregates of the comparators; each null when no peer has the input. */
+export interface SectorAggregates {
+  /**
+   * Sector PER: total market cap / total implied earnings (Σ cap / Σ cap÷PER), over the peers
+   * with both a market cap and a meaningful PER (loss-making stocks left out).
+   */
+  per: number | null;
+  /** Number of peers behind `per`. */
+  perCount: number;
+  medianPer: number | null;
+  medianBeta: number | null;
+  /** Beta weighted by market cap, over the peers with both values. */
+  weightedBeta: number | null;
+  betaCount: number;
+}
+
+/** Body returned by GET /api/brvm30/sector-peers/:symbol. */
+export interface SectorPeersResponse {
+  success: true;
+  symbol: string;
+  sector: string;
+  /** Every stock of the sector in the index, the requested one included. */
+  peers: SectorPeer[];
+  aggregates: SectorAggregates;
+}
+
 /** Unit of a computed ratio. */
 export type RatioUnit = "%" | "x" | "FCFA" | "MFCFA" | "jours";
 

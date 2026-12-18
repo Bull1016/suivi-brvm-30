@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { StockPage } from "../src/components/stock/StockPage";
 import { FundamentalsSummary } from "../src/components/stock/FundamentalsSummary";
 import { resolveRoute, stockPageUrl } from "../src/utils/route";
@@ -11,7 +11,8 @@ import { mergeSikaFinancials } from "../lib/brvm/fundamentals/import";
 import { adjustFinancialPeriod } from "../lib/brvm/fundamentals/adjust";
 import { applyManualPeriod } from "../lib/brvm/fundamentals/manual";
 import { analyzeFundamentals } from "../lib/brvm/fundamentals/ratios";
-import type { FundamentalsResponse, MarketProfile, ServedFinancialPeriod } from "../lib/brvm/types";
+import { sectorAggregates } from "../lib/brvm/fundamentals/peers";
+import type { FundamentalsResponse, MarketProfile, SectorPeer, SectorPeersResponse, ServedFinancialPeriod } from "../lib/brvm/types";
 
 const NOW = "2026-12-03T02:00:00.000Z";
 
@@ -201,5 +202,55 @@ describe("Drawer summary", () => {
     const { getByRole, findByText } = render(<FundamentalsSummary symbol="BOAB" />);
     expect(await findByText("18,16 x")).toBeTruthy();
     await waitFor(() => expect(getByRole("link", { name: /Analyse complète/ }).getAttribute("href")).toBe("/action/BOAB"));
+  });
+});
+
+/** Three banks of the sector: BOAB from the fixture, one cheaper, one loss-making without beta. */
+const BANK_PEERS: SectorPeer[] = [
+  { symbol: "BOAB", name: "Bank Of Africa Bénin", country: "bj", marketCap: 365_049, per: 18.16, perYear: 2025, beta1y: 0.4 },
+  { symbol: "SGBC", name: "Société Générale CI", country: "ci", marketCap: 1_000_000, per: 10, perYear: 2025, beta1y: 0.8 },
+  { symbol: "BICC", name: "BICI CI", country: "ci", marketCap: 200_000, per: null, perNote: "non significatif (résultat net)", perYear: 2025, beta1y: null },
+];
+
+describe("Sector comparators (PER, beta)", () => {
+  it("computes the sector PER from caps and PERs, and medians, leaving missing values out", () => {
+    expect(sectorAggregates(BANK_PEERS)).toEqual({ per: 11.37, perCount: 2, medianPer: 14.08, medianBeta: 0.6, weightedBeta: 0.69, betaCount: 2 });
+    expect(sectorAggregates([])).toEqual({ per: null, perCount: 0, medianPer: null, medianBeta: null, weightedBeta: null, betaCount: 0 });
+  });
+
+  it("opens the PER and beta comparators from their icons, loading the peers once", async () => {
+    const data = boab();
+    const peers: SectorPeersResponse = { success: true, symbol: "BOAB", sector: "Services Financiers", peers: BANK_PEERS, aggregates: sectorAggregates(BANK_PEERS) };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(url.includes("sector-peers") ? peers : data), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { findByRole, getByRole, queryByRole } = render(<StockPage symbol="BOAB" />);
+    await findByRole("heading", { level: 1, name: "Bank Of Africa Bénin" });
+    expect(fetchMock.mock.calls.some(([url]) => url.includes("sector-peers"))).toBe(false);
+
+    fireEvent.click(getByRole("button", { name: /Comparer le PER/ }));
+    const dialog = within(await findByRole("dialog", { name: /PER — secteur Services Financiers/ }));
+    await dialog.findByText("PER du secteur");
+    expect(dialog.getAllByText("11,37 x")).toHaveLength(2);
+    const rows = dialog.getAllByRole("row").slice(1);
+    expect(rows.map((r) => r.querySelector("th")?.textContent)).toEqual([
+      "SGBCSociété Générale CI",
+      "BOABBank Of Africa Bénin",
+      "BICCBICI CI",
+      "Secteur",
+    ]);
+    expect(rows[1].getAttribute("aria-current")).toBe("true");
+    expect(rows[2].textContent).toMatch(/non significatif/);
+    expect(dialog.getByRole("link", { name: "SGBC" }).getAttribute("href")).toBe("/action/SGBC");
+
+    fireEvent.click(dialog.getByRole("button", { name: "Fermer la comparaison" }));
+    expect(queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(getByRole("button", { name: /Comparer le bêta/ }));
+    const betaDialog = within(await findByRole("dialog", { name: /Bêta 1 an/ }));
+    expect(betaDialog.getByText("Bêta médian du secteur")).toBeTruthy();
+    expect(betaDialog.getAllByText("0,6")).toHaveLength(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url.includes("sector-peers"))).toHaveLength(1);
   });
 });
