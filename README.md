@@ -31,8 +31,7 @@
 
 ### Bulletins Officiels de la Cote (BOC)
 - Scraping automatique des **Bulletins Officiels de la Cote** publiés sur `brvm.org` (mis en cache).
-- **Analyse IA des bulletins** : le modèle Gemini extrait et synthétise indices, volumes, obligations et détachements de dividendes.
-- Recherche Google Grounding pour enrichir l'analyse avec des sources en temps réel.
+- **Analyse IA des bulletins** : le serveur télécharge le PDF officiel depuis `www.brvm.org` (URL présente dans la liste scrapée, 15 Mo maximum, signature `%PDF-` vérifiée) puis l'envoie à **Claude Haiku 5.5 via OpenRouter** (`anthropic/claude-haiku-5.5`, lecture native du PDF, sans frais d'OCR). Le modèle synthétise indices, volumes, hausses et baisses, obligations et détachements de dividendes à partir du seul document ; la source affichée est le BOC lui-même. Analyse mise en cache 30 jours.
 
 ### Analyse fondamentale (`/action/<SYMB>`)
 - Page d'analyse par titre : Bourse (capitalisation, flottant, plus haut / plus bas 1 an, volume moyen, bêta), Finances (5 exercices et périodes intermédiaires), Ratios (selon la grille sectorielle, historique 5 ans et TCAM), Dividendes (calendrier des détachements en net), Profil (actionnaires, dirigeants, profil qualitatif validé), Valorisation (simulateur), Complétude (checklist en 15 points).
@@ -96,7 +95,8 @@ Les deux champs d'un titre sont écrits séparément : une synchro des cotations
 
 ### Prérequis
 - [Node.js](https://nodejs.org/) ≥ 20.18.1
-- Clé API [Google AI Studio](https://aistudio.google.com/) (`GEMINI_API_KEY`)
+- Clé API [Google AI Studio](https://aistudio.google.com/) (`GEMINI_API_KEY`) : descriptions, profil qualitatif, avis de composition
+- Clé API [OpenRouter](https://openrouter.ai/) (`OPENROUTER_API_KEY`) : analyse des BOC
 
 ### 1. Installer les dépendances
 ```bash
@@ -109,6 +109,8 @@ Créez un fichier `.env` :
 PORT=3000
 GEMINI_API_KEY=votre_cle_api_gemini_ici
 GEMINI_MODEL=gemini-3.6-flash
+OPENROUTER_API_KEY=votre_cle_openrouter_ici
+BOC_ANALYSIS_MODEL=anthropic/claude-haiku-5.5
 BRVM_30_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
 BRVM_30_AVIS_URL=https://www.brvm.org/sites/default/files/20261001_-_avis_ndeg289_brvmdg_-_composition_de_lindice_brvm_30.pdf
 COMPOSITION_RETRY_DELAY_SECONDS=3600
@@ -121,7 +123,7 @@ TRUST_PROXY=0
 REVERSE_PROXY=false
 ```
 
-Variables principales : `GEMINI_API_KEY`, `GEMINI_MODEL`, `BRVM_30_URL` (lien du bouton « Composition PDF »), `BRVM_30_AVIS_URL` (avis surveillé, voir §2.1), `COMPOSITION_RETRY_DELAY_SECONDS`, `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`), `CRON_SECRET`, `PORT`, `HOST`, `TRUST_PROXY`, `REVERSE_PROXY`. [`.env.example`](.env.example) fait référence.
+Variables principales : `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENROUTER_API_KEY`, `BOC_ANALYSIS_MODEL` (facultatif), `BRVM_30_URL` (lien du bouton « Composition PDF »), `BRVM_30_AVIS_URL` (avis surveillé, voir §2.1), `COMPOSITION_RETRY_DELAY_SECONDS`, `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`), `CRON_SECRET`, `PORT`, `HOST`, `TRUST_PROXY`, `REVERSE_PROXY`. [`.env.example`](.env.example) fait référence.
 
 Le serveur écoute sur `127.0.0.1` par défaut ; définir explicitement `HOST=0.0.0.0` pour un accès conteneur/VM. `TRUST_PROXY` est désactivé par défaut. Ne le régler sur le nombre exact de sauts de proxy de confiance (par exemple `1`) avec `REVERSE_PROXY=true` que derrière un proxy qui nettoie `X-Forwarded-For`, avec accès direct à Express bloqué. Sans cette confirmation, la confiance proxy reste désactivée ; un simple avertissement ne suffit pas.
 
