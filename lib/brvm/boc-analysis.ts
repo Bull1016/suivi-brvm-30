@@ -173,6 +173,16 @@ export async function analyzeBulletinPdf(
   if (res.status === 429) {
     throw new BusinessError("Le service d'analyse est saturé. Réessayez dans quelques minutes.");
   }
+  // 402: the OpenRouter account has no credit left (files need a paid balance). 401/403: key refused.
+  // Both are configuration problems the operator must fix; the provider's text stays in the logs.
+  if (res.status === 402) {
+    console.error(`OpenRouter HTTP 402 for bulletin ${dateCode}: ${data.error?.message ?? "insufficient credits"}`);
+    throw new BusinessError("Le crédit du service d'analyse (OpenRouter) est épuisé. L'administrateur doit le recharger.");
+  }
+  if (res.status === 401 || res.status === 403) {
+    console.error(`OpenRouter HTTP ${res.status} for bulletin ${dateCode}: ${data.error?.message ?? "key refused"}`);
+    throw new BusinessError("La clé du service d'analyse (OpenRouter) est refusée. L'administrateur doit la vérifier.");
+  }
   if (!res.ok || data.error) {
     throw new Error(`OpenRouter HTTP ${res.status}: ${data.error?.message ?? "réponse sans détail"}`);
   }
