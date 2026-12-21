@@ -14,7 +14,7 @@
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
 - **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
-- **Comparateur** : depuis la fiche d'un titre, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas ouvre la comparaison côte à côte dès 2 titres. La sélection n'est pas conservée au rechargement.
+- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, extrêmes, secteur, pays, dividende). La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
 - **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
@@ -40,7 +40,7 @@
 - Sources : pages Société, cotation, Historiques et Événements de Sika Finance (lot dividendes) et saisie d'opérateurs dans `/admin`.
 
 ### Intelligence Artificielle & Sécurité
-- **Descriptions d'entreprises** : générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** ; les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
+- **Descriptions d'entreprises** : d'abord la présentation « La société » de la page Société de **Sika Finance** (badge « Présentation Sika Finance ») ; à défaut, générées par **Gemini** (`gemini-3.6-flash`) **avec Google Search** (badge « Généré par IA »). Les sources sont affichées sous la description. Sans source, aucune description n'est affichée ni mise en cache (30 jours).
 - **Sécurisation des API & Rate Limiting** : limitation par IP et par endpoint (`sync:`, `desc:`, `boc:`, `divs:`, `confirm:`, `admin:`, `qualitative:`), déclenchée uniquement en cas de besoin d'appel réseau/IA.
 - **En-têtes de sécurité** : Content-Security-Policy, `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy` et HSTS. Express les pose avec `helmet` (`lib/brvm/security-headers.ts`, CSP et HSTS en production seulement à cause du HMR de Vite) ; Vercel les déclare dans le bloc `headers` de `vercel.json`. Les deux listes sont maintenues séparément et vérifiées par `tests/security-headers.test.ts`. Aucun script inline n'est autorisé : le thème est appliqué avant le rendu par `public/theme-init.js`.
 
@@ -85,7 +85,7 @@ server.ts                            # Serveur Express de développement & produ
 | `brvm:audit:<SYMB>` | Journal des saisies d'opérateur (liste, 500 entrées, la plus récente en tête) | — |
 | `brvm:qualitative-pending:<SYMB>` | Proposition IA de profil qualitatif en attente de validation, TTL 30 j | — |
 | `brvm:syncing` | Verrou global (cotations, composition, maintenance), TTL 90 s | — |
-| `brvm:description:v2:<SYMB.pays>` | Description sourcée `{ description, sources, generatedAt }`, TTL 30 j | — |
+| `brvm:description:v2:<SYMB.pays>` | Description sourcée `{ description, sources, origin, generatedAt }` (`origin` : `sika` ou `ai`), TTL 30 j | — |
 
 Les deux champs d'un titre sont écrits séparément : une synchro des cotations et une synchro des dividendes du même titre ne peuvent plus s'écraser, et deux synchros de dividendes de titres différents ne s'attendent pas. Série, statut et dernier dividende sont recalculés à la lecture. Au premier accès après le déploiement du Sprint 3, l'ancien document unique `brvm:state` est migré vers ces clés puis supprimé ; à la confirmation d'une nouvelle composition, un titre sorti de l'indice perd ses données de marché et de dividendes, mais ses champs fondamentaux (saisies comprises) sont conservés pour le cas où il reviendrait.
 

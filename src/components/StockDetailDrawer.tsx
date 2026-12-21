@@ -10,7 +10,7 @@ import {
   Columns3
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import type { BulletinSource, StockData } from "@/lib/brvm/types";
+import type { BulletinSource, CompanyDescriptionOrigin, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import { formatPrice, formatVariation } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
@@ -22,6 +22,8 @@ interface StockDetailDrawerProps {
   companyDescription: string | null;
   /** Web sources backing the description; a description is never shown without one (audit M-06). */
   companyDescriptionSources: BulletinSource[];
+  /** Sika Finance's presentation or an AI text (default): only the latter carries the AI warning. */
+  companyDescriptionOrigin?: CompanyDescriptionOrigin;
   isFetchingDescription: boolean;
   isUpdatingDividends: boolean;
   dividendUpdateMsg: string | null;
@@ -39,6 +41,7 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
   onClose,
   companyDescription,
   companyDescriptionSources,
+  companyDescriptionOrigin = "ai",
   isFetchingDescription,
   isUpdatingDividends,
   dividendUpdateMsg,
@@ -284,15 +287,21 @@ formatVariation(selectedStock.variation)
                     Description de l'entreprise
                   </h4>
                   {!isFetchingDescription && companyDescription && companyDescriptionSources.length > 0 && (
-                    <span className="text-xs bg-purple-100 text-purple-900 border border-purple-700 font-mono font-bold px-2 py-0.5">
-                      Généré par IA — peut contenir des erreurs
-                    </span>
+                    companyDescriptionOrigin === "sika" ? (
+                      <span className="text-xs bg-paper/60 text-ink border border-ink font-mono font-bold px-2 py-0.5">
+                        Présentation Sika Finance
+                      </span>
+                    ) : (
+                      <span className="text-xs bg-purple-100 text-purple-900 border border-purple-700 font-mono font-bold px-2 py-0.5">
+                        Généré par IA — peut contenir des erreurs
+                      </span>
+                    )
                   )}
                 </div>
                 {isFetchingDescription ? (
                   <div className="flex items-center space-x-2 text-ink/80 py-2">
                     <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                    <span className="font-mono text-xs">Génération de la description par l'IA…</span>
+                    <span className="font-mono text-xs">Chargement de la description…</span>
                   </div>
                 ) : companyDescription ? (
                   <>

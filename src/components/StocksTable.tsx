@@ -59,7 +59,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
   };
 
   return (
-    <div className="bg-white border-2 border-ink rounded-none shadow-[6px_6px_0px_var(--color-ink)] overflow-hidden mb-8">
+    <div className="bg-white border-2 border-ink rounded-none shadow-[6px_6px_0px_var(--color-ink)] overflow-clip mb-8">
       {error && (
         <div className="p-4 text-center bg-rose-50 border-b-2 border-ink">
           <div className="bg-rose-100 border-2 border-ink text-ink px-4 py-3.5 rounded-none inline-flex items-center space-x-2 text-xs font-mono font-bold uppercase tracking-wider max-w-lg shadow-[2px_2px_0px_var(--color-ink)]">
@@ -179,8 +179,10 @@ export const StocksTable: React.FC<StocksTableProps> = ({
         )}
       </div>
 
-      {/* Desktop Table View (screens ≥ 640px) */}
-      <div className="hidden sm:block overflow-x-auto">
+      {/* Desktop Table View (screens ≥ 640px). The header row stays visible while scrolling:
+          from lg up the table fits, so nothing clips it and it sticks to the window; below lg the
+          table scrolls inside its own box (horizontal scroll kept) and the header sticks there. */}
+      <div className="hidden sm:block overflow-auto max-h-[75vh] lg:max-h-none lg:overflow-visible">
         <table className="w-full text-left border-collapse min-w-[780px]">
           <thead className="sticky top-0 z-10">
             <tr className="bg-ink text-paper text-xs font-bold uppercase tracking-wider border-b-2 border-ink font-mono">

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { BulletinSource } from "@/lib/brvm/types";
+import type { BulletinSource, CompanyDescriptionOrigin } from "@/lib/brvm/types";
 import { isAbortError } from "../utils/abort";
 
 /** Session cache entry; `description` is null when no sourced description exists (audit M-06). */
-type CachedDescription = { description: string | null; sources: BulletinSource[]; source: string };
+type CachedDescription = { description: string | null; sources: BulletinSource[]; source: string; origin: CompanyDescriptionOrigin };
 
 /** Keeps only well-formed web sources from an API answer. */
 function parseSources(value: unknown): BulletinSource[] {
@@ -14,7 +14,7 @@ function parseSources(value: unknown): BulletinSource[] {
 }
 
 /**
- * Sourced description of the selected company (audit M-06). Each answer is cached for the session; changing
+ * Sourced description of the selected company (audit M-06), from Sika Finance or an AI (`origin`). Each answer is cached for the session; changing
  * the selected stock aborts the request still in flight, so a late answer never shows
  * under another stock.
  */
@@ -22,6 +22,7 @@ export function useCompanyDescription(symbol: string | null, country: string | n
   const [description, setDescription] = useState<string | null>(null);
   const [sources, setSources] = useState<BulletinSource[]>([]);
   const [source, setSource] = useState<string | null>(null);
+  const [origin, setOrigin] = useState<CompanyDescriptionOrigin>("ai");
   const [isFetching, setIsFetching] = useState(false);
   const cacheRef = useRef(new Map<string, CachedDescription>());
 
@@ -40,6 +41,7 @@ export function useCompanyDescription(symbol: string | null, country: string | n
       setDescription(cached.description);
       setSources(cached.sources);
       setSource(cached.source);
+      setOrigin(cached.origin);
       setIsFetching(false);
       return;
     }
@@ -62,11 +64,13 @@ export function useCompanyDescription(symbol: string | null, country: string | n
             description: typeof data.description === "string" && data.description ? data.description : null,
             sources: parseSources(data.sources),
             source: typeof data.source === "string" ? data.source : "none",
+            origin: data.origin === "sika" ? "sika" : "ai",
           };
           cacheRef.current.set(cacheKey, entry);
           setDescription(entry.description);
           setSources(entry.sources);
           setSource(entry.source);
+          setOrigin(entry.origin);
         } else {
           setDescription("Impossible de charger la description de l'entreprise.");
           setSource(null);
@@ -84,5 +88,5 @@ export function useCompanyDescription(symbol: string | null, country: string | n
     return () => controller.abort();
   }, [symbol, country]);
 
-  return { description, sources, source, isFetching };
+  return { description, sources, source, origin, isFetching };
 }

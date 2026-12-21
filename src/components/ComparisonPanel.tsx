@@ -4,6 +4,8 @@ import type { StockData } from "@/lib/brvm/types";
 import { COUNTRIES_MAP, DIVIDEND_STATUS_LABELS } from "../constants/brvmData";
 import { formatPrice, formatVariation, MISSING_VALUE } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { useComparedPer, type ComparedPer } from "../hooks/useComparedPer";
+import { formatWithUnit } from "../utils/fundamentalsFormat";
 
 interface ComparisonPanelProps {
   isOpen: boolean;
@@ -11,10 +13,18 @@ interface ComparisonPanelProps {
   onClose: () => void;
 }
 
+/** Text of a compared PER: "12,5 x", "chargement…", "non significatif" or "—". */
+export function formatComparedPer(per: ComparedPer | undefined): string {
+  if (!per || per.status === "loading") return "chargement…";
+  if (per.status === "error" || per.value === null) return per.status === "ready" && per.note ? "non significatif" : MISSING_VALUE;
+  return formatWithUnit(per.value, "x");
+}
+
 /** Compared rows: label and value of each stock (unknown values shown as "—"). */
-const ROWS: { label: string; value: (stock: StockData) => string }[] = [
+const ROWS: { label: string; value: (stock: StockData, per: Record<string, ComparedPer>) => string }[] = [
   { label: "Cours", value: (s) => formatPrice(s.currentPrice) },
   { label: "Variation", value: (s) => formatVariation(s.variation) },
+  { label: "PER", value: (s, per) => formatComparedPer(per[s.symbol]) },
   { label: "Plus haut", value: (s) => formatPrice(s.high) },
   { label: "Plus bas", value: (s) => formatPrice(s.low) },
   { label: "Secteur", value: (s) => s.sector || MISSING_VALUE },
@@ -29,6 +39,10 @@ export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({ isOpen, compar
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
   useModalDialog(isOpen, dialogRef, closeButtonRef, onClose);
+  const perBySymbol = useComparedPer(
+    compared.map((s) => s.symbol),
+    isOpen
+  );
 
   if (!isOpen) return null;
 
@@ -82,7 +96,7 @@ export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({ isOpen, compar
                   </th>
                   {compared.map((stock) => (
                     <td key={stock.symbol} className="p-2 font-bold">
-                      {row.value(stock)}
+                      {row.value(stock, perBySymbol)}
                     </td>
                   ))}
                 </tr>

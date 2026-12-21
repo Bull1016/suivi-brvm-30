@@ -254,3 +254,33 @@ describe("Sector comparators (PER, beta)", () => {
     expect(fetchMock.mock.calls.filter(([url]) => url.includes("view=peers"))).toHaveLength(1);
   });
 });
+
+describe("Comparator on the stock page (Tonen comments)", () => {
+  it("keeps the table's selection and adds the stock from its page", async () => {
+    window.sessionStorage.setItem("brvm:comparison", JSON.stringify(["SNTS"]));
+    const quoted = (symbol: string, name: string, country: string) => ({
+      symbol, name, country, sector: "Énergie", currentPrice: 1000, high: 1000, low: 1000, variation: 0,
+      dividends: [], streak: 0, latestDividend: null, lastUpdated: NOW, source: "scraped",
+    });
+    const page = response({ symbol: "SHEC", name: "Vivo Energy CI", country: "ci", grid: "Énergie", currentPrice: null }, [], null);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/brvm30/stocks"
+          ? new Response(JSON.stringify({ success: true, stocks: [quoted("SHEC", "Vivo Energy CI", "ci"), quoted("SNTS", "Sonatel", "sn")] }))
+          : new Response(JSON.stringify(page))
+      )
+    );
+
+    const { findByRole, getByRole } = render(<StockPage symbol="SHEC" />);
+    const bar = within(await findByRole("region", { name: "Comparateur" }));
+    expect(bar.getByText("Comparateur (1/3)")).toBeTruthy();
+
+    fireEvent.click(await findByRole("button", { name: "Ajouter au comparateur" }));
+    expect(bar.getByText("Comparateur (2/3)")).toBeTruthy();
+    expect(getByRole("button", { name: "Retirer du comparateur" })).toBeTruthy();
+    expect((bar.getByRole("button", { name: "Comparer" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(JSON.parse(window.sessionStorage.getItem("brvm:comparison")!)).toEqual(["SNTS", "SHEC"]);
+    window.sessionStorage.clear();
+  });
+});

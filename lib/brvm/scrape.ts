@@ -348,6 +348,51 @@ export function parseCompanyPage(html: string): SikaCompanyPage | null {
   return { sharesOutstanding, floatPct, executives: executives || null, shareholders, years: years.sort((a, b) => a.year - b.year) };
 }
 
+/** URL of the Sika company page of a stock. */
+export function sikaCompanyUrl(symbol: string, country: string): string {
+  return `https://www.sikafinance.com/marches/societe/${symbol.toUpperCase()}.${country.toLowerCase()}`;
+}
+
+/**
+ * Company presentation of the Sika company page: the paragraph labelled "La société :",
+ * one line per paragraph of the source. Null when absent or too short to be a presentation.
+ */
+export function parseCompanyPresentation(html: string): string | null {
+  if (!html) return null;
+  const $ = cheerio.load(html);
+  const paragraph = $("p")
+    .filter((_, p) => normalizeLabel($(p).find("b").first().text()).startsWith("la societe"))
+    .first();
+  if (!paragraph.length) return null;
+  const clone = paragraph.clone();
+  clone.find("b").first().remove();
+  clone.find("br").replaceWith("\n");
+  const text = clone
+    .text()
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+  return text.length >= 40 ? text : null;
+}
+
+/** Downloads the Sika company page and returns its presentation, or null (HTTP error, timeout, absent). */
+export async function fetchSikaCompanyPresentation(
+  symbol: string,
+  country: string
+): Promise<{ description: string; url: string } | null> {
+  const url = sikaCompanyUrl(symbol, country);
+  try {
+    const { response, html } = await fetchHtmlWithTimeout(url, PAGE_TIMEOUT_MS);
+    if (!response.ok) return null;
+    const description = parseCompanyPresentation(html);
+    return description ? { description, url } : null;
+  } catch (error) {
+    console.error(`Sika company presentation unavailable for ${symbol}.${country}:`, error instanceof Error ? error.name : error);
+    return null;
+  }
+}
+
 /** 52-week range and beta read from the quote page (/marches/cotation_<SYMB>.<pays>). */
 export type SikaQuoteProfile = { high52w: number | null; low52w: number | null; beta1y: number | null };
 
