@@ -12,7 +12,7 @@ Pour le détail de l'architecture et l'historique des décisions : `README.md` e
   Committer ou pousser uniquement à la demande de l'utilisateur.
 - **Demander avant** de déployer, de modifier les variables Vercel, d'écrire ou de purger le Redis
   de production, ou de lancer `npm audit fix --force` (montées majeures).
-- Ne jamais lire, afficher ni committer `.env` ou un secret (`GEMINI_API_KEY`, `CRON_SECRET`,
+- Ne jamais lire, afficher ni committer `.env` ou un secret (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CRON_SECRET`,
   `ADMIN_TOKEN`, jetons Upstash).
 - Les tests n'appellent jamais le réseau ; `npm run check:sectors` le fait (brvm.org) : ne le lancer
   que pour un diagnostic de scraping.
@@ -34,7 +34,8 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/store.ts` | Persistance Upstash Redis (repli en mémoire), verrous, seed, TTL |
 | `lib/brvm/scrape.ts`, `bulletins.ts` | Scraping Sika Finance et brvm.org (cheerio) |
 | `lib/brvm/composition-watch.ts` | Veille de composition (jamais d'activation automatique) |
-| `lib/brvm/gemini.ts` | Appels Google Gemini (`@google/genai`) |
+| `lib/brvm/gemini.ts` | Appels Google Gemini (`@google/genai`) : descriptions, profil qualitatif, avis de composition |
+| `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels des comparateurs PER et bêta) |
 | `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` |
@@ -69,7 +70,8 @@ npm run check:sectors       # compare les secteurs brvm.org à la composition (r
 Vite compile sans vérifier les types : un build vert ne prouve pas que `tsc` passe.
 
 Sans Redis, tout fonctionne en mémoire (l'état repart du seed à chaque redémarrage).
-Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'analyse des BOC échoue.
+Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique. Sans `OPENROUTER_API_KEY`,
+l'analyse des BOC renvoie un message « non configurée » (502).
 
 ## 3. Style de code
 
@@ -172,7 +174,7 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
 
 - **Vercel** : fonctions `api/**` (60 s max) + crons quotidiens `sync` (01:00 UTC) et
   `sync-dividends-cron` (02:00 UTC, lot de 5 titres). Variables à définir dans Vercel :
-  `GEMINI_API_KEY`, `UPSTASH_REDIS_REST_URL/TOKEN` (ou `KV_REST_API_URL/TOKEN`), `CRON_SECRET`,
+  `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `UPSTASH_REDIS_REST_URL/TOKEN` (ou `KV_REST_API_URL/TOKEN`), `CRON_SECRET`,
   `ADMIN_TOKEN`, `BRVM_30_AVIS_URL`, `BRVM_30_URL`. **Redis est indispensable en production** :
   sans lui, l'état et le rate limit sont propres à chaque instance.
 - Hors Vercel : `npm run build && npm start` (Express sert `dist/`), avec `HOST`/`PORT` et, derrière
@@ -203,3 +205,7 @@ Sans `GEMINI_API_KEY`, les descriptions retombent sur un texte générique et l'
   de la CI est volontairement non bloquante.
 - `GEMINI_MODEL` vaut `gemini-3.6-flash` par défaut ; vérifier les options (`googleSearch`,
   `urlContext`) contre la version installée de `@google/genai` avant de les modifier.
+- **Analyse BOC** : le modèle ne va jamais chercher le PDF lui-même ; `downloadBulletinPdf` le télécharge
+  (https `www.brvm.org` seulement, redirection comprise, 15 Mo, signature `%PDF-`) et l'envoie en base64
+  à OpenRouter (`plugins: file-parser` moteur `native`, pas d'OCR payant). Budget : 15 s de téléchargement
+  + 38 s d'analyse, sous les 60 s de Vercel. `BOC_ANALYSIS_MODEL` permet de changer de modèle OpenRouter.

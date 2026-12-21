@@ -33,7 +33,8 @@ import {
   withStateLock,
   withStockLock,
 } from "./store.js";
-import { generateCompanyDescription, analyzeBulletinWithGemini, generateQualitativeProfile } from "./gemini.js";
+import { generateCompanyDescription, generateQualitativeProfile } from "./gemini.js";
+import { analyzeBulletinPdf, downloadBulletinPdf } from "./boc-analysis.js";
 import { keptSources, qualitativeAudit, sanitizeQualitativeContent, hasQualitativeContent } from "./fundamentals/qualitative.js";
 import {
   checkCompositionUpdate,
@@ -405,7 +406,7 @@ export async function companyDescription(symbol: string, country: string, caller
     };
   }
 
-  // Rate limit checked only on cache miss before calling Gemini AI
+  // Rate limit checked only on cache miss before calling the AI model
   if (callerIp) {
     const allowed = await checkRateLimit("desc", callerIp);
     if (!allowed) {
@@ -502,7 +503,7 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
     };
   }
 
-  // Rate limit checked only on cache miss before calling Gemini AI
+  // Rate limit checked only on cache miss before calling the AI model
   if (callerIp) {
     const allowed = await checkRateLimit("boc", callerIp);
     if (!allowed) {
@@ -513,7 +514,16 @@ export async function analyzeBulletin(dateCode: string, url: string, callerIp?: 
     }
   }
 
-  const result = await analyzeBulletinWithGemini(dateCode, url);
+  let result: BulletinAnalysis;
+  try {
+    const pdf = await downloadBulletinPdf(url);
+    result = await analyzeBulletinPdf(dateCode, pdf, url);
+  } catch (error) {
+    if (error instanceof BusinessError) {
+      return { status: 502 as const, body: { success: false, message: error.message } };
+    }
+    return internalError(error, "Erreur lors de la génération de l'analyse.", `Bulletin analysis ${dateCode}`);
+  }
   await saveBulletinAnalysis(dateCode, result);
   return {
     status: 200 as const,
