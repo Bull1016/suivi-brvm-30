@@ -43,3 +43,17 @@ it("keeps desktop row semantics and separates row, link and Details actions", ()
   fireEvent.click(within(details).getByText("Détails"), { detail: 0 });
   expect(onSelectStock).toHaveBeenCalledExactlyOnceWith(stock);
 });
+
+it("keeps the header row visible while scrolling down the table (Tonen comment)", () => {
+  const { getByRole } = render(
+    <StocksTable stocks={[stock]} selectedStock={null} onSelectStock={vi.fn()}
+      sortField="" sortDirection="asc" onSort={vi.fn()} error={null} />
+  );
+  const thead = getByRole("table").querySelector("thead")!;
+  expect(thead.className).toContain("sticky");
+  // A clipping or scrolling ancestor would pin the header to it instead of the window (from lg up).
+  for (let el = thead.parentElement; el; el = el.parentElement) {
+    expect(el.className).not.toMatch(/(^|\s)overflow-(hidden|x-auto)(\s|$)/);
+  }
+  expect(getByRole("table").parentElement!.className).toContain("lg:overflow-visible");
+});
