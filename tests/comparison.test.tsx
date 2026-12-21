@@ -1,8 +1,8 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { StockData } from "../lib/brvm/types";
-import { MAX_COMPARED, useComparison } from "../src/hooks/useComparison";
+import { COMPARISON_STORAGE_KEY, MAX_COMPARED, useComparison } from "../src/hooks/useComparison";
 import { ComparisonPanel } from "../src/components/ComparisonPanel";
 import { ComparisonBar } from "../src/components/ComparisonBar";
 import { StockDetailDrawer } from "../src/components/StockDetailDrawer";
@@ -31,6 +31,9 @@ function stock(symbol: string, overrides: Partial<StockData> = {}): StockData {
 const STOCKS = ["SNTS", "ORAC", "SGBC", "BOAB"].map((s) => stock(s));
 
 beforeEach(() => {
+  window.sessionStorage.clear();
+  // The panel reads each stock's PER; no network in tests.
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ success: false }), { status: 503 })));
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} }));
 });
 
@@ -59,6 +62,23 @@ describe("useComparison (FEAT-11)", () => {
     expect(result.current.compared.map((s) => s.symbol)).toEqual(["SNTS", "SGBC"]);
     act(() => result.current.clear());
     expect(result.current.compared).toEqual([]);
+  });
+
+  it("keeps the selection for the tab, so it follows the visitor to a stock page", () => {
+    const first = renderHook(() => useComparison(STOCKS));
+    act(() => first.result.current.add("SNTS"));
+    act(() => first.result.current.add("ORAC"));
+    expect(JSON.parse(window.sessionStorage.getItem(COMPARISON_STORAGE_KEY)!)).toEqual(["SNTS", "ORAC"]);
+    first.unmount();
+
+    // Another page: the list arrives later, the selection is already there.
+    const { result, rerender } = renderHook(({ stocks }) => useComparison(stocks), { initialProps: { stocks: [] as StockData[] } });
+    expect(result.current.compared).toEqual([]);
+    rerender({ stocks: STOCKS });
+    expect(result.current.compared.map((s) => s.symbol)).toEqual(["SNTS", "ORAC"]);
+
+    window.sessionStorage.setItem(COMPARISON_STORAGE_KEY, "not json");
+    expect(renderHook(() => useComparison(STOCKS)).result.current.compared).toEqual([]);
   });
 
   it("follows the latest stock data and drops a stock that left the list", () => {
@@ -134,5 +154,34 @@ describe("Comparator UI (FEAT-11)", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("panel shows each stock's PER from its fundamentals, 'non significatif' or '—' otherwise", async () => {
+    const perOf: Record<string, { value: number | null; note?: string } | null> = {
+      SNTS: { value: 12.345 },
+      ORAC: { value: null, note: "non significatif (résultat net)" },
+      SGBC: null,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      const symbol = url.split("/").pop()!;
+      const per = perOf[symbol];
+      if (!per) return new Response(JSON.stringify({ success: false }), { status: 500 });
+      return new Response(
+        JSON.stringify({ success: true, analysis: { latest: [{ id: "per", label: "PER", unit: "x", missing: [], ...per }] } }),
+        { status: 200 }
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { getAllByRole } = render(<ComparisonPanel isOpen compared={STOCKS.slice(0, 3)} onClose={vi.fn()} />);
+    const rowOf = (label: string) =>
+      Array.from(getAllByRole("row").find((r) => r.querySelector("th")?.textContent === label)!.querySelectorAll("td")).map((td) => td.textContent);
+
+    expect(rowOf("PER")).toEqual(["chargement…", "chargement…", "chargement…"]);
+    await waitFor(() => expect(rowOf("PER")).toEqual(["12,35 x", "non significatif", "—"]));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/brvm30/fundamentals/SNTS",
+      "/api/brvm30/fundamentals/ORAC",
+      "/api/brvm30/fundamentals/SGBC",
+    ]);
   });
 });

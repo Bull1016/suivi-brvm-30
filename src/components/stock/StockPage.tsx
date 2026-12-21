@@ -1,7 +1,11 @@
 import React from "react";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, Columns3, ExternalLink } from "lucide-react";
 import { useFundamentals } from "../../hooks/useFundamentals";
 import { useSectorPeers } from "../../hooks/useSectorPeers";
+import { useStockList } from "../../hooks/useStockList";
+import { MAX_COMPARED, useComparison } from "../../hooks/useComparison";
+import { ComparisonBar } from "../ComparisonBar";
+import { ComparisonPanel } from "../ComparisonPanel";
 import { COUNTRIES_MAP } from "../../constants/brvmData";
 import { ThemeToggle } from "../ThemeToggle";
 import { ProvenanceLegend } from "./Provenance";
@@ -46,12 +50,19 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
   const peers = useSectorPeers(symbol, compared !== null);
   const closeComparator = React.useCallback(() => setCompared(null), []);
 
+  // Comparator of the table (FEAT-11): same selection, kept for the tab across pages.
+  const stockList = useStockList();
+  const comparison = useComparison(stockList);
+  const [isComparisonOpen, setIsComparisonOpen] = React.useState(false);
+  const inIndex = stockList.some((s) => s.symbol === data?.symbol);
+  const isCompared = data ? comparison.isCompared(data.symbol) : false;
+
   React.useEffect(() => {
     document.title = data ? `${data.symbol} — ${data.name} | Analyse fondamentale` : `${symbol} | Analyse fondamentale`;
   }, [data, symbol]);
 
   return (
-    <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12">
+    <div className={`min-h-screen bg-paper text-ink font-sans antialiased ${comparison.compared.length > 0 ? "pb-40" : "pb-12"}`}>
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-5 font-mono text-xs">
         <div className="flex items-center justify-between gap-2">
           <BackLink />
@@ -101,6 +112,25 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
                 Fiche société sur Sika Finance
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
+              {inIndex && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => (isCompared ? comparison.remove(data.symbol) : comparison.add(data.symbol))}
+                    disabled={!isCompared && comparison.isFull}
+                    aria-describedby={!isCompared && comparison.isFull ? "page-compare-full-hint" : undefined}
+                    className="h-11 px-3 bg-white hover:bg-slate-50 border-2 border-ink font-bold uppercase tracking-wider shadow-[2px_2px_0px_var(--color-ink)] inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Columns3 className="w-4 h-4" aria-hidden="true" />
+                    <span>{isCompared ? "Retirer du comparateur" : "Ajouter au comparateur"}</span>
+                  </button>
+                  {!isCompared && comparison.isFull && (
+                    <p id="page-compare-full-hint" className="text-ink/80">
+                      Le comparateur contient déjà {MAX_COMPARED} titres : retirez-en un pour ajouter celui-ci.
+                    </p>
+                  )}
+                </div>
+              )}
             </header>
 
             <nav aria-label="Sections de l'analyse">
@@ -136,6 +166,19 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
           </>
         )}
       </main>
+
+      <ComparisonBar
+        compared={comparison.compared}
+        canCompare={comparison.canCompare}
+        onRemove={comparison.remove}
+        onClear={comparison.clear}
+        onOpen={() => setIsComparisonOpen(true)}
+      />
+      <ComparisonPanel
+        isOpen={isComparisonOpen && comparison.canCompare}
+        compared={comparison.compared}
+        onClose={() => setIsComparisonOpen(false)}
+      />
     </div>
   );
 };

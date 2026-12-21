@@ -14,7 +14,7 @@
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
 - **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
-- **Comparateur** : depuis la fiche d'un titre, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas ouvre la comparaison côte à côte dès 2 titres. La sélection n'est pas conservée au rechargement.
+- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, extrêmes, secteur, pays, dividende). La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
 - **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
