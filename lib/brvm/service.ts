@@ -47,6 +47,7 @@ import { BusinessError, internalError } from "./errors.js";
 import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
 import { sectorAggregates } from "./fundamentals/peers.js";
 import type {
+  BulletinAnalysis,
   CorporateAction,
   DividendHistory,
   FundamentalsResponse,
