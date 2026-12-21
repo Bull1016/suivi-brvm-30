@@ -37,7 +37,7 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/gemini.ts` | Appels Google Gemini (`@google/genai`) : descriptions, profil qualitatif, avis de composition |
 | `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
-| `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score) |
+| `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels des comparateurs PER et bêta) |
 | `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
 | `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/action/<SYMB>` |

@@ -45,7 +45,18 @@ import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
 import { BusinessError, internalError } from "./errors.js";
 import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
-import type { BulletinAnalysis, DividendHistory, FundamentalsResponse, PeriodKind, QualitativeProfile, StockData } from "./types.js";
+import { sectorAggregates } from "./fundamentals/peers.js";
+import type {
+  CorporateAction,
+  DividendHistory,
+  FundamentalsResponse,
+  PeriodKind,
+  QualitativeProfile,
+  SectorPeer,
+  SectorPeersResponse,
+  StockData,
+  StockFundamentalsRecord,
+} from "./types.js";
 
 /** Returns the configured BRVM 30 composition document URL. */
 function brvm30Url() {
@@ -541,8 +552,12 @@ export async function stockFundamentals(symbol: string) {
       body: { success: false, message: "Action non trouvée dans l'indice BRVM 30." },
     };
   }
-
   const [record, allActions] = await Promise.all([getStockFundamentals(stock.symbol), getCorporateActions()]);
+  return { status: 200 as const, body: buildFundamentals(stock, record, allActions) };
+}
+
+/** Builds the served fundamentals of one stock from its stored record (adjusted on read, D12). */
+function buildFundamentals(stock: StockData, record: StockFundamentalsRecord, allActions: CorporateAction[]): FundamentalsResponse {
   const actions = allActions.filter((a) => a.symbol === stock.symbol).sort((a, b) => a.date.localeCompare(b.date));
 
   const financials = (record.financials ?? [])
@@ -557,7 +572,7 @@ export async function stockFundamentals(symbol: string) {
   const marketCap =
     stock.currentPrice !== null && shares !== null ? Math.round((stock.currentPrice * shares) / 1_000_000) : null;
 
-  const body: FundamentalsResponse = {
+  return {
     success: true,
     symbol: stock.symbol,
     name: stock.name,
@@ -572,6 +587,45 @@ export async function stockFundamentals(symbol: string) {
     corporateActions: actions,
     qualitative,
     analysis: analyzeFundamentals({ grid: stock.sector, price: stock.currentPrice, marketCap, market, financials, qualitative }),
+  };
+}
+
+/**
+ * Returns the stocks of the requested stock's sector with their PER and one-year beta, and the
+ * sector aggregates (PER and beta comparators of the stock page). Values are computed on read
+ * the same way as on each stock's own page; a missing value stays null.
+ */
+export async function sectorPeers(symbol: string) {
+  const target = symbol.trim().toUpperCase();
+  const state = await getState();
+  const stock = state.stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+
+  const sameSector = state.stocks.filter((s) => s.sector === stock.sector);
+  const [records, allActions] = await Promise.all([
+    Promise.all(sameSector.map((s) => getStockFundamentals(s.symbol))),
+    getCorporateActions(),
+  ]);
+  const peers: SectorPeer[] = sameSector.map((s, i) => {
+    const served = buildFundamentals(s, records[i], allActions);
+    const per = served.analysis.latest.find((r) => r.id === "per");
+    return {
+      symbol: s.symbol,
+      name: s.name,
+      country: s.country,
+      marketCap: served.marketCap,
+      per: per?.value ?? null,
+      ...(per?.note ? { perNote: per.note } : {}),
+      perYear: served.analysis.latestYear,
+      beta1y: served.market?.beta1y ?? null,
+    };
+  });
+  const body: SectorPeersResponse = {
+    success: true,
+    symbol: stock.symbol,
+    sector: stock.sector,
+    peers,
+    aggregates: sectorAggregates(peers),
   };
   return { status: 200 as const, body };
 }

@@ -12,6 +12,10 @@ import { gridFieldGroups, type FieldUnit } from "@/lib/brvm/fundamentals/grids";
 import { readPeriodField } from "@/lib/brvm/fundamentals/manual";
 import { formatNumber, formatWithUnit, NOT_PROVIDED, type Provenance } from "../../utils/fundamentalsFormat";
 import { ProvenanceTag } from "./Provenance";
+import { CompareButton, type ComparedMetric } from "./SectorComparator";
+
+/** Opens the sector comparator of a metric (PER, beta). */
+type OnCompare = (metric: ComparedMetric) => void;
 
 /** Card wrapping one section of the page; `id` is the anchor of the section menu. */
 export const Section: React.FC<{ id: string; title: string; children: React.ReactNode }> = ({ id, title, children }) => (
@@ -44,10 +48,10 @@ export function fieldLabel(grid: string, path: string): string {
   return path;
 }
 
-/** Section "Bourse" (§2). */
-export const MarketSection: React.FC<{ data: FundamentalsResponse }> = ({ data }) => {
+/** Section "Bourse" (§2); `onCompare` adds the beta comparator button. */
+export const MarketSection: React.FC<{ data: FundamentalsResponse; onCompare?: OnCompare }> = ({ data, onCompare }) => {
   const m = data.market;
-  const rows: { label: string; value: string; source: Provenance | null }[] = [
+  const rows: { label: string; value: string; source: Provenance | null; compare?: ComparedMetric }[] = [
     { label: "Dernier cours", value: formatWithUnit(data.currentPrice, "FCFA"), source: data.currentPrice === null ? null : "sika" },
     { label: "Capitalisation boursière", value: formatWithUnit(data.marketCap, "MFCFA"), source: data.marketCap === null ? null : "computed" },
     { label: "Nombre de titres", value: formatWithUnit(m?.sharesOutstanding, "titres"), source: m?.sharesOutstanding != null ? "sika" : null },
@@ -59,7 +63,7 @@ export const MarketSection: React.FC<{ data: FundamentalsResponse }> = ({ data }
       value: m?.avgVolume != null ? `${formatNumber(m.avgVolume, 0)} titres / séance` : NOT_PROVIDED,
       source: m?.avgVolume != null ? "sika" : null,
     },
-    { label: "Bêta 1 an", value: m?.beta1y != null ? formatNumber(m.beta1y) : NOT_PROVIDED, source: m?.beta1y != null ? "sika" : null },
+    { label: "Bêta 1 an", value: m?.beta1y != null ? formatNumber(m.beta1y) : NOT_PROVIDED, source: m?.beta1y != null ? "sika" : null, compare: "beta" },
   ];
   return (
     <Section id="bourse" title="Bourse">
@@ -70,6 +74,7 @@ export const MarketSection: React.FC<{ data: FundamentalsResponse }> = ({ data }
             <dd className={`font-bold text-right ${row.value === NOT_PROVIDED ? "text-ink/60 font-normal italic" : ""}`}>
               {row.value}
               <ProvenanceTag source={row.source} />
+              {row.compare && onCompare && <CompareButton metric={row.compare} onOpen={onCompare} />}
             </dd>
           </div>
         ))}
@@ -201,8 +206,8 @@ function growthText(value: number | null): string | null {
   return `${value > 0 ? "+" : ""}${formatNumber(value)} %`;
 }
 
-/** Section "Ratios" (§4, §5): latest ratios of the grid and 5-year history. */
-export const RatiosSection: React.FC<{ data: FundamentalsResponse }> = ({ data }) => {
+/** Section "Ratios" (§4, §5): latest ratios of the grid and 5-year history; `onCompare` adds the PER comparator button. */
+export const RatiosSection: React.FC<{ data: FundamentalsResponse; onCompare?: OnCompare }> = ({ data, onCompare }) => {
   const analysis: FundamentalAnalysis = data.analysis;
   const years = analysis.history[0]?.values.map((v) => v.year) ?? [];
   return (
@@ -234,6 +239,7 @@ export const RatiosSection: React.FC<{ data: FundamentalsResponse }> = ({ data }
                     </th>
                     <td className={`${TD} text-right`}>
                       <RatioCell ratio={r} grid={data.grid} />
+                      {r.id === "per" && onCompare && <CompareButton metric="per" onOpen={onCompare} />}
                     </td>
                   </tr>
                 ))}

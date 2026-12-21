@@ -14,6 +14,7 @@ import type {
   FundamentalsResponse,
   MarketProfile,
   QualitativeProfile,
+  SectorPeersResponse,
 } from "../lib/brvm/types";
 
 type Store = typeof import("../lib/brvm/store");
@@ -378,5 +379,61 @@ describe("GET /api/brvm30/fundamentals/:symbol", () => {
     const body = (await service.stockFundamentals("SNTS")).body as FundamentalsResponse;
     expect(body.market?.sharesOutstanding).toBe(1_000_000_000);
     expect(body.corporateActions).toEqual([SNTS_SPLIT]);
+  });
+});
+
+describe("GET /api/brvm30/fundamentals/:symbol?view=peers", () => {
+  it("answers 404 for a symbol outside the index", async () => {
+    const { service } = await load();
+    expect((await service.sectorPeers("ZZZZ")).status).toBe(404);
+  });
+
+  it("serves every stock of the sector with its PER and beta, and the sector aggregates", async () => {
+    const { store, service } = await load();
+    const prices: Record<string, number> = { SNTS: 4100, ORAC: 15_000, ONTBF: 2500 };
+    const state = await store.getState();
+    await store.withStateLock("quotations", () =>
+      store.saveState({
+        ...state,
+        stocks: state.stocks.map((s) => (s.symbol in prices ? { ...s, currentPrice: prices[s.symbol], source: "scraped" as const } : s)),
+      })
+    );
+    const income = period({ year: 2025 }).income;
+    await store.withStockLock("SNTS", () =>
+      store.saveStockFundamentals("SNTS", {
+        market: SNTS_MARKET,
+        financials: [period({ year: 2025, perShare: { eps: 410, dps: null }, fieldSources: { "perShare.eps": "sika" } })],
+      })
+    );
+    await store.withStockLock("ORAC", () =>
+      store.saveStockFundamentals("ORAC", {
+        market: { ...SNTS_MARKET, sharesOutstanding: 100_000_000, beta1y: 0.6 },
+        financials: [period({ year: 2025, perShare: { eps: 1000, dps: null }, fieldSources: { "perShare.eps": "sika" } })],
+      })
+    );
+    // Loss-making: no meaningful PER, and no beta published.
+    await store.withStockLock("ONTBF", () =>
+      store.saveStockFundamentals("ONTBF", {
+        market: { ...SNTS_MARKET, sharesOutstanding: 68_000_000, beta1y: null },
+        financials: [
+          period({ year: 2025, income: { ...income, netIncome: -5000 }, perShare: { eps: -73, dps: null }, fieldSources: { "income.netIncome": "sika" } }),
+        ],
+      })
+    );
+
+    const result = await service.sectorPeers("orac");
+    expect(result.status).toBe(200);
+    const body = result.body as SectorPeersResponse;
+    expect(body.symbol).toBe("ORAC");
+    expect(body.sector).toBe("Télécommunications");
+    const bySymbol = Object.fromEntries(body.peers.map((p) => [p.symbol, p]));
+    expect(Object.keys(bySymbol).sort()).toEqual(["ONTBF", "ORAC", "SNTS"]);
+    expect(bySymbol.SNTS).toMatchObject({ marketCap: 4_100_000, per: 10, perYear: 2025, beta1y: 1.38 });
+    expect(bySymbol.ORAC).toMatchObject({ marketCap: 1_500_000, per: 15, beta1y: 0.6 });
+    expect(bySymbol.ONTBF.per).toBeNull();
+    expect(bySymbol.ONTBF.perNote).toMatch(/résultat net/);
+    expect(bySymbol.ONTBF.beta1y).toBeNull();
+    // (4 100 000 + 1 500 000) / (410 000 + 100 000), loss-making ONTBF left out.
+    expect(body.aggregates).toEqual({ per: 10.98, perCount: 2, medianPer: 12.5, medianBeta: 0.99, weightedBeta: 1.17, betaCount: 2 });
   });
 });
