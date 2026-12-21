@@ -4,6 +4,7 @@ import {
   scrapeSikaQuotes,
   scrapeStockDividends,
   scrapeStockFundamentals,
+  fetchSikaCompanyPresentation,
 } from "./scrape.js";
 import { buildFundamentalsImport } from "./fundamentals/import.js";
 import { analyzeFundamentals } from "./fundamentals/ratios.js";
@@ -402,6 +403,7 @@ export async function companyDescription(symbol: string, country: string, caller
         success: true,
         description: cached.description,
         sources: cached.sources,
+        origin: cached.origin ?? "ai",
         source: "cache",
       },
     };
@@ -418,16 +420,28 @@ export async function companyDescription(symbol: string, country: string, caller
     }
   }
 
+  // Sika Finance's own presentation first: factual, and no model call.
+  const sika = await fetchSikaCompanyPresentation(targetSymbol, targetCountry);
+  if (sika) {
+    const sources = [{ title: "Sika Finance — fiche société", uri: sika.url }];
+    await saveDescription(cacheKey, { description: sika.description, sources, origin: "sika", generatedAt: new Date().toISOString() });
+    return {
+      status: 200 as const,
+      body: { success: true, description: sika.description, sources, origin: "sika" as const, source: "sika" },
+    };
+  }
+
   try {
     const generated = await generateCompanyDescription(stock.name, targetSymbol, targetCountry);
     if (generated) {
-      await saveDescription(cacheKey, { ...generated, generatedAt: new Date().toISOString() });
+      await saveDescription(cacheKey, { ...generated, origin: "ai", generatedAt: new Date().toISOString() });
       return {
         status: 200 as const,
         body: {
           success: true,
           description: generated.description,
           sources: generated.sources,
+          origin: "ai" as const,
           source: "ai-generation",
         },
       };

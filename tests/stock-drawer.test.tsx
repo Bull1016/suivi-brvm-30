@@ -76,3 +76,14 @@ describe("Company description in the drawer (audit M-06)", () => {
     expect(queryByRole("list", { name: "Sources de la description" })).toBeNull();
   });
 });
+
+describe("Description origin (Tonen comment: description from Sika)", () => {
+  it("labels a Sika presentation as such, without the AI warning", () => {
+    const sika = [{ title: "Sika Finance — fiche société", uri: "https://www.sikafinance.com/marches/societe/SNTS.sn" }];
+    const { getByText, queryByText } = renderDrawer("Présentation de Sonatel.", sika, { companyDescriptionOrigin: "sika" });
+    expect(getByText("Présentation Sika Finance")).toBeTruthy();
+    expect(queryByText(/Généré par IA/)).toBeNull();
+    cleanup();
+    expect(renderDrawer("Texte IA.", sika).getByText(/Généré par IA/)).toBeTruthy();
+  });
+});

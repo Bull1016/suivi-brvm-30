@@ -82,13 +82,21 @@ export interface BulletinSource {
   uri: string;
 }
 
-/** Company description generated with Google Search grounding; never stored without a source (audit M-06). */
+/**
+ * Company description: the Sika Finance presentation, else one generated with Google Search
+ * grounding; never stored without a source (audit M-06).
+ */
 export interface CompanyDescription {
   description: string;
   sources: BulletinSource[];
+  /** Where the text comes from; absent on entries cached before Sika was read (then "ai"). */
+  origin?: CompanyDescriptionOrigin;
   /** ISO timestamp of the generation. */
   generatedAt: string;
 }
+
+/** Origin of a company description: Sika Finance's own presentation or an AI text. */
+export type CompanyDescriptionOrigin = "sika" | "ai";
 
 export interface BulletinAnalysis {
   analysis: string;
