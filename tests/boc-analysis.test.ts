@@ -124,6 +124,23 @@ describe("analyzeBulletinPdf", () => {
     await expect(analyzeBulletinPdf("20261218", PDF, URL_OK, fetchImpl)).rejects.toBeInstanceOf(BusinessError);
   });
 
+  it("maps missing credits (402) and a refused key (401/403) to explicit business errors", async () => {
+    const noCredit = fetchReturning(
+      new Response(JSON.stringify({ error: { code: 402, message: "This request requires at least $0.50 in balance for files." } }), {
+        status: 402,
+      })
+    );
+    const err = await analyzeBulletinPdf("20261218", PDF, URL_OK, noCredit).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BusinessError);
+    expect((err as Error).message).toContain("crédit");
+    expect((err as Error).message).not.toContain("$0.50");
+
+    for (const status of [401, 403]) {
+      const refused = fetchReturning(new Response(JSON.stringify({ error: { code: status, message: "No auth" } }), { status }));
+      await expect(analyzeBulletinPdf("20261218", PDF, URL_OK, refused)).rejects.toThrow("clé");
+    }
+  });
+
   it("keeps provider errors technical (never shown to the user)", async () => {
     const httpError = fetchReturning(new Response(JSON.stringify({ error: { code: 502, message: "Provider returned an error" } }), { status: 502 }));
     const err = await analyzeBulletinPdf("20261218", PDF, URL_OK, httpError).catch((e: unknown) => e);
