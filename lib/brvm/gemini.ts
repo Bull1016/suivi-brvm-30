@@ -176,36 +176,3 @@ Règles strictes :
 
   return JSON.parse(text) as unknown;
 }
-
-/** Generates a sourced Markdown analysis for a BRVM bulletin. */
-export async function analyzeBulletinWithGemini(dateCode: string, pdfUrl: string) {
-  const client = getGemini();
-  if (!client) {
-    throw new Error("GEMINI_API_KEY n'est pas configurée.");
-  }
-
-  const prompt = `Tu es un analyste financier de la Bourse Régionale des Valeurs Mobilières (BRVM).
-Analyse le Bulletin Officiel de la Cote (BOC) du ${dateCode} disponible ici : ${pdfUrl}.
-Rédige en français un rapport structuré (markdown) couvrant :
-- indices (BRVM Composite, BRVM 30) et variations
-- volumes et valeurs échangés
-- principales hausses / baisses
-- obligations et détachements de dividendes s'ils sont mentionnés
-- faits saillants de la séance
-Cite uniquement des informations cohérentes avec un BOC BRVM.`;
-
-  const response = await client.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: prompt,
-    config: {
-      tools: [{ googleSearch: {} }, { urlContext: { url: pdfUrl } }],
-    },
-  });
-
-  const analysis = response.text?.trim() || "";
-  if (!analysis) {
-    throw new Error("Gemini n'a renvoyé aucune analyse.");
-  }
-
-  return { analysis, sources: groundingSources(response) };
-}
