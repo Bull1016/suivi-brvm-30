@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
 import { BusinessError } from "./errors.js";
-import type { DividendHistory, Shareholder, StockData } from "./types.js";
+import type { DividendHistory, MarketIndex, MarketIndexCode, Shareholder, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
 async function fetchHtmlWithTimeout(
@@ -108,10 +108,14 @@ export function parseDividendsFromHtml(html: string): DividendHistory[] {
   return dividends;
 }
 
-/** Scrapes current BRVM quotations from the Sika Finance market table. */
-export async function scrapeSikaQuotes(): Promise<ScrapedQuote[]> {
+/**
+ * Scrapes current BRVM quotations from the Sika Finance market table. `page.html` receives
+ * the downloaded page, so the caller can read the index table without a second request.
+ */
+export async function scrapeSikaQuotes(page: { html?: string } = {}): Promise<ScrapedQuote[]> {
   const sikaUrl = "https://www.sikafinance.com/marches/aaz";
   const { response, html } = await fetchHtmlWithTimeout(sikaUrl);
+  page.html = html;
 
   if (!response.ok) {
     throw new Error(`Sika Finance AAZ returned HTTP status ${response.status}`);
@@ -441,6 +445,93 @@ export function parseHistoryPage(html: string): SikaHistory | null {
   });
   if (volumes.length === 0) return null;
   return { avgVolume: Math.round(volumes.reduce((a, b) => a + b, 0) / volumes.length), sessions: volumes.length };
+}
+
+/** Followed indices; the Composite comes first: it dates the session. */
+const INDEX_CODES: readonly MarketIndexCode[] = ["BRVMC", "BRVM30", "BRVMPR"];
+/** Upper bound of one index page download: indices never hold back the quotations for long. */
+const INDEX_TIMEOUT_MS = 10_000;
+
+/** One session of an index history page, newest first. */
+export type IndexSession = { date: string; close: number; volume: number | null };
+
+/** Parses the history table of an index (/marches/historiques/<CODE>), newest session first. */
+export function parseIndexHistory(html: string): IndexSession[] {
+  if (!html) return [];
+  const $ = cheerio.load(html);
+  const sessions: IndexSession[] = [];
+  $("table").each((_, table) => {
+    const headers = $(table).find("tr").first().find("th, td").map((__, c) => normalizeLabel($(c).text())).get();
+    const closeIndex = headers.indexOf("cloture");
+    const volumeIndex = headers.indexOf("volume fcfa");
+    if (headers[0] !== "date" || closeIndex < 0) return;
+    $(table).find("tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text()).get();
+      const date = cells.length > closeIndex ? frenchDateToIso(cells[0]) : null;
+      const close = date ? parseFrenchNumber(cells[closeIndex]) : null;
+      if (!date || close === null || close <= 0) return;
+      sessions.push({ date, close, volume: volumeIndex >= 0 ? parseFrenchNumber(cells[volumeIndex]) : null });
+    });
+    return false;
+  });
+  return sessions.sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/**
+ * Index values of the last session. Sika adds a row on a public holiday: no traded amount at
+ * first, then a copy of the previous session (same close, same amount). The session is thus the
+ * latest Composite row with a traded amount of its own. The
+ * variation is computed from two closes: the "Variation" column of the market table is wrong
+ * for some indices. Returns [] when the session cannot be established.
+ */
+export function buildMarketIndices(histories: Partial<Record<MarketIndexCode, IndexSession[]>>): MarketIndex[] {
+  const session = histories.BRVMC?.find((row, i, rows) => {
+    const previous = rows[i + 1];
+    const isCopy = previous !== undefined && previous.close === row.close && previous.volume === row.volume;
+    return (row.volume ?? 0) > 0 && !isCopy;
+  })?.date;
+  if (!session) return [];
+  const indices: MarketIndex[] = [];
+  for (const code of INDEX_CODES) {
+    const rows = histories[code] ?? [];
+    const position = rows.findIndex((row) => row.date === session);
+    if (position < 0) continue;
+    const { close } = rows[position];
+    const previous = rows[position + 1]?.close;
+    indices.push({ code, value: close, variation: previous ? ((close - previous) / previous) * 100 : null, date: session });
+  }
+  return indices;
+}
+
+/** Downloads the history pages of the followed indices; a failed page leaves its index out. */
+export async function fetchMarketIndices(): Promise<MarketIndex[]> {
+  const histories: Partial<Record<MarketIndexCode, IndexSession[]>> = {};
+  await Promise.all(
+    INDEX_CODES.map(async (code) => {
+      try {
+        const { response, html } = await fetchHtmlWithTimeout(`https://www.sikafinance.com/marches/historiques/${code}`, INDEX_TIMEOUT_MS);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        histories[code] = parseIndexHistory(html);
+      } catch (error) {
+        console.warn(`Index ${code} unavailable:`, error instanceof Error ? error.message : error);
+      }
+    })
+  );
+  return buildMarketIndices(histories);
+}
+
+/**
+ * Session of the quotations of the market page: the session of the indices, provided the
+ * page shows the same Composite value. Otherwise (session under way, late page) null.
+ */
+export function quotationSessionDate(marketHtml: string | undefined, indices: readonly MarketIndex[]): string | null {
+  const composite = indices.find((index) => index.code === "BRVMC");
+  if (!marketHtml || !composite) return null;
+  const $ = cheerio.load(marketHtml);
+  // Columns of the index table: name, open, high, low, last, variation.
+  const cells = $('a[href$="/marches/cotation_BRVMC"]').first().closest("tr").find("td");
+  const last = parseFloat($(cells[4]).text().replace(/\s+/g, ""));
+  return Math.abs(last - composite.value) < 0.005 ? composite.date : null;
 }
 
 /** Dividend detachment read from the Sika events page, before its tax basis is known. */

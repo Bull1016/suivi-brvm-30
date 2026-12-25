@@ -1,5 +1,7 @@
 import {
   fetchBRVMSectors,
+  fetchMarketIndices,
+  quotationSessionDate,
   mergeScrapedQuotes,
   scrapeSikaQuotes,
   scrapeStockDividends,
@@ -76,6 +78,8 @@ export async function listStocks() {
     brvm30Url: brvm30Url(),
     compositionVersion: state.compositionVersion,
     compositionUpdate: state.pendingComposition ?? null,
+    indices: state.indices ?? [],
+    sessionDate: state.sessionDate ?? null,
   };
 }
 
@@ -131,7 +135,9 @@ async function runQuotationSync() {
   }
 
   try {
-    const scraped = await scrapeSikaQuotes();
+    // Indices never block the quotations: a failure keeps the previous values, with their date.
+    const marketPage: { html?: string } = {};
+    const [scraped, freshIndices] = await Promise.all([scrapeSikaQuotes(marketPage), fetchMarketIndices()]);
 
     let sectorMap;
     try {
@@ -155,7 +161,9 @@ async function runQuotationSync() {
       throw new BusinessError(`Moins de ${minRequired} titres appariés (${scrapedCount}/${stocks.length}). Synchronisation annulée.`);
     }
 
-    await saveState({ ...state, stocks, lastSync });
+    const indices = freshIndices.length > 0 ? freshIndices : (state.indices ?? []);
+    const sessionDate = quotationSessionDate(marketPage.html, freshIndices);
+    await saveState({ ...state, stocks, lastSync, indices, sessionDate });
 
     // Composition watch runs under the same lock but never blocks quotations:
     // a download, model or validation failure only extends the retry delay.
@@ -175,6 +183,8 @@ async function runQuotationSync() {
         brvm30Url: brvm30Url(),
         compositionVersion: state.compositionVersion,
         compositionUpdate: compositionUpdate ?? null,
+        indices,
+        sessionDate,
       },
     };
   } catch (error) {

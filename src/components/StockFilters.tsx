@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, X, SlidersHorizontal, RotateCcw, Download } from "lucide-react";
+import { Search, X, SlidersHorizontal, RotateCcw, Download, Star } from "lucide-react";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import type { StockData } from "@/lib/brvm/types";
 
@@ -43,6 +43,10 @@ interface StockFiltersProps {
   stocksFilteredByOthers: StockData[];
   stocksForCountryCounts?: StockData[];
   applyPricePreset: (preset: string) => void;
+  /** Shows only the favorite stocks (FEAT-01). */
+  favoritesOnly: boolean;
+  setFavoritesOnly: (only: boolean) => void;
+  favoriteCount: number;
   /** Number of stocks currently displayed (filtered), exported by the CSV button. */
   exportCount: number;
   /** Exports the displayed stocks, filtered and sorted, as CSV (FEAT-11). */
@@ -67,6 +71,9 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
   stocksFilteredByOthers,
   stocksForCountryCounts = stocksFilteredByOthers,
   applyPricePreset,
+  favoritesOnly,
+  setFavoritesOnly,
+  favoriteCount,
   exportCount,
   onExportCsv
 }) => {
@@ -78,6 +85,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
     minPrice !== "" && maxPrice !== "" && Number(minPrice) > Number(maxPrice);
 
   const activeFilterCount =
+    (favoritesOnly ? 1 : 0) +
     (searchTerm ? 1 : 0) +
     (dividendFilter !== "ALL" ? 1 : 0) +
     (selectedSector !== "ALL" ? 1 : 0) +
@@ -85,6 +93,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
     (minPrice !== "" || maxPrice !== "" || pricePreset !== "ALL" ? 1 : 0);
 
   const clearAllFilters = () => {
+    setFavoritesOnly(false);
     setSearchTerm("");
     setDividendFilter("ALL");
     setSelectedSector("ALL");
@@ -147,6 +156,19 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
             </button>
           )}
         </div>
+
+        {/* Favorites, on every screen size */}
+        <button
+          type="button"
+          onClick={() => setFavoritesOnly(!favoritesOnly)}
+          aria-pressed={favoritesOnly}
+          className={`h-11 px-3 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
+            favoritesOnly ? "bg-ink text-paper" : "bg-white text-ink hover:bg-slate-50"
+          }`}
+        >
+          <Star className={`w-4 h-4 ${favoritesOnly ? "fill-amber-400 text-amber-400" : ""}`} aria-hidden="true" />
+          <span>Mes titres ({favoriteCount})</span>
+        </button>
 
         {/* Mobile Filter Sheet Button (< 640px) */}
         <button
@@ -267,6 +289,13 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
       {activeFilterCount > 0 && (
         <div className="pt-1.5 sm:pt-2 border-t border-ink/20 flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span className="text-xs text-ink/70 font-bold uppercase mr-1">Filtres actifs :</span>
+          {favoritesOnly && (
+            <FilterChip
+              label="Mes titres"
+              onRemove={() => setFavoritesOnly(false)}
+              ariaLabel="Effacer le filtre mes titres"
+            />
+          )}
           {searchTerm && (
             <FilterChip
               label={`"${searchTerm}"`}

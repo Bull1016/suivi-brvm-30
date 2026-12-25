@@ -1,19 +1,35 @@
 import React from "react";
 import { TrendingUp, TrendingDown, FileText } from "lucide-react";
+import type { MarketIndex, MarketIndexCode } from "@/lib/brvm/types";
+import { formatIndexValue, formatSessionDate, formatVariation, MISSING_VALUE } from "../utils/formatters";
 
 interface BentoMetricsProps {
   stats: {
     count: number;
-    /** null when no stock is quoted yet. */
-    averageVariation: number | null;
     dividendEligibleCount: number;
   };
+  /** Market indices of the last session; empty until the first synchronization. */
+  indices?: MarketIndex[];
   brvm30Url?: string;
   /** Active composition avis number (e.g. "289-2026"), as returned by /api/brvm30/stocks. */
   compositionVersion?: string;
 }
 
-export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, compositionVersion }) => {
+/** Indices shown under the BRVM 30. */
+const OTHER_INDICES: { code: MarketIndexCode; label: string }[] = [
+  { code: "BRVMC", label: "Composite" },
+  { code: "BRVMPR", label: "Prestige" },
+];
+
+/** Text color of a variation on the dark card. */
+function variationColor(variation: number | null): string {
+  if (!variation) return "text-paper/80";
+  return variation > 0 ? "text-emerald-400" : "text-rose-400";
+}
+
+export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, indices = [], brvm30Url, compositionVersion }) => {
+  const main = indices.find((i) => i.code === "BRVM30");
+  const sessionDate = indices[0]?.date;
   return (
     <section className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-6 mb-6">
       {/* Card 1: Stocks count */}
@@ -49,35 +65,44 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, brvm30Url, co
         </div>
       </div>
 
-      {/* Card 2: Average variation */}
+      {/* Card 2: market indices */}
       <div className="bg-ink text-paper border-2 border-ink rounded-none p-4 sm:p-5 shadow-[3px_3px_0px_rgba(0,0,0,0.15)]">
-        <span className="text-xs text-paper/80 font-bold uppercase tracking-wider font-mono block">
-          Variation Moyenne
-        </span>
-        <div className="flex items-center mt-0.5 space-x-1.5">
-          {stats.averageVariation === null ? (
-            <span className="text-2xl sm:text-3xl font-black font-mono text-paper/80">—</span>
-          ) : (
-            <>
-              <span
-                className={`text-2xl sm:text-3xl font-black font-mono ${
-                  stats.averageVariation >= 0 ? "text-emerald-400" : "text-rose-400"
-                }`}
-              >
-                {stats.averageVariation >= 0 ? "+" : ""}
-                {stats.averageVariation.toFixed(2)}%
-              </span>
-              {stats.averageVariation >= 0 ? (
-                <TrendingUp className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-              ) : (
-                <TrendingDown className="w-4 h-4 text-rose-400" aria-hidden="true" />
-              )}
-            </>
+        <h2 className="text-xs text-paper/80 font-bold uppercase tracking-wider font-mono block">
+          Indice BRVM 30
+        </h2>
+        <div className="flex flex-wrap items-baseline mt-0.5 gap-x-2">
+          <span className="text-2xl sm:text-3xl font-black font-mono tabular-nums">
+            {main ? formatIndexValue(main.value) : MISSING_VALUE}
+          </span>
+          {main && (
+            <span className={`inline-flex items-center gap-1 text-sm font-bold font-mono ${variationColor(main.variation)}`}>
+              {formatVariation(main.variation)}
+              {main.variation !== null && main.variation > 0 && <TrendingUp className="w-4 h-4" aria-hidden="true" />}
+              {main.variation !== null && main.variation < 0 && <TrendingDown className="w-4 h-4" aria-hidden="true" />}
+            </span>
           )}
         </div>
-        <p className="text-xs text-paper/80 mt-1 font-mono">
-          Moyenne des 30 titres de l'indice
-        </p>
+        {sessionDate ? (
+          <>
+            <dl className="mt-1 text-xs font-mono">
+              {OTHER_INDICES.map(({ code, label }) => {
+                const index = indices.find((i) => i.code === code);
+                return (
+                  <div key={code} className="flex justify-between gap-2">
+                    <dt className="text-paper/80">{label}</dt>
+                    <dd className="tabular-nums">
+                      {index ? formatIndexValue(index.value) : MISSING_VALUE}{" "}
+                      {index && <span className={variationColor(index.variation)}>{formatVariation(index.variation)}</span>}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+            <p className="text-xs text-paper/80 mt-1 font-mono">Séance du {formatSessionDate(sessionDate)}</p>
+          </>
+        ) : (
+          <p className="text-xs text-paper/80 mt-1 font-mono">Indices disponibles après la prochaine synchronisation</p>
+        )}
       </div>
 
       {/* Card 3: Dividends streak counts */}

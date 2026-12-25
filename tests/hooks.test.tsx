@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BulletinItem, StockData } from "../lib/brvm/types";
 import { useStocks, SYNC_POLL_INTERVAL_MS } from "../src/hooks/useStocks";
 import { useCompanyDescription } from "../src/hooks/useCompanyDescription";
@@ -394,6 +394,9 @@ describe("useBulletins (audit M-08)", () => {
 });
 
 describe("useStockFilters (audit M-08, M-11)", () => {
+  // Filters are mirrored in the URL: each test starts from a bare one.
+  beforeEach(() => window.history.replaceState(null, "", "/"));
+
   const STOCKS = [
     stock({ symbol: "SNTS", name: "Sonatel", country: "sn", sector: "Télécommunications", currentPrice: 25000, variation: 1, streak: 5 }),
     stock({ symbol: "ORAC", name: "Orange CI", country: "ci", sector: "Télécommunications", currentPrice: 14000, variation: -2, streak: 4 }),
@@ -402,18 +405,10 @@ describe("useStockFilters (audit M-08, M-11)", () => {
   ];
   const symbols = (list: StockData[]) => list.map((s) => s.symbol);
 
-  it("computes stats over quoted stocks only", () => {
+  it("counts the stocks and the regular payers", () => {
     const { result } = renderHook(() => useStockFilters(STOCKS));
     expect(result.current.stats.count).toBe(4);
-    expect(result.current.stats.averageVariation).toBeCloseTo((1 - 2 + 3) / 3);
     expect(result.current.stats.dividendEligibleCount).toBe(2);
-  });
-
-  it("reports no average when no stock is quoted, and a measured 0 % otherwise", () => {
-    const pendingOnly = renderHook(() => useStockFilters([STOCKS[3]]));
-    expect(pendingOnly.result.current.stats.averageVariation).toBeNull();
-    const balanced = renderHook(() => useStockFilters([stock({ variation: 2 }), stock({ symbol: "Y", variation: -2 })]));
-    expect(balanced.result.current.stats.averageVariation).toBe(0);
   });
 
   it("sorts by variation descending by default, unknown values last", () => {
@@ -477,5 +472,57 @@ describe("useStockFilters (audit M-08, M-11)", () => {
     const b = stock({ currentPrice: null });
     expect(compareStocks(a, b, "currentPrice", "asc")).toBe(0);
     expect(compareStocks(a, stock({ currentPrice: 1 }), "currentPrice", "desc")).toBe(1);
+  });
+
+  it("starts from the filters of a shared link", () => {
+    window.history.replaceState(null, "", "/?pays=ci&secteur=T%C3%A9l%C3%A9communications&max=20000&tri=prix&ordre=asc");
+    const { result } = renderHook(() => useStockFilters(STOCKS));
+    expect(symbols(result.current.filteredAndSortedStocks)).toEqual(["ORAC"]);
+    expect(result.current.sortField).toBe("currentPrice");
+    expect(result.current.pricePreset).toBe("CUSTOM");
+  });
+
+  it("mirrors the filters in the URL and keeps unrelated parameters", () => {
+    window.history.replaceState(null, "", "/?utm_source=x");
+    const { result } = renderHook(() => useStockFilters(STOCKS));
+    expect(window.location.search).toBe("?utm_source=x");
+    act(() => result.current.setSelectedCountry("SN"));
+    expect(window.location.search).toBe("?utm_source=x&pays=sn");
+    act(() => result.current.setSelectedCountry("ALL"));
+    expect(window.location.search).toBe("?utm_source=x");
+  });
+
+  it("adds a history entry per filter, none while typing a search, and follows the back button", () => {
+    const { result } = renderHook(() => useStockFilters(STOCKS));
+    const before = window.history.length;
+    act(() => result.current.setSearchTerm("o"));
+    act(() => result.current.setSearchTerm("or"));
+    expect(window.history.length).toBe(before);
+    act(() => result.current.applyPricePreset("OVER_10000"));
+    expect(window.history.length).toBe(before + 1);
+
+    act(() => {
+      window.history.replaceState(null, "", "/?q=or");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(result.current.searchTerm).toBe("or");
+    expect(result.current.pricePreset).toBe("ALL");
+    expect(window.location.search).toBe("?q=or");
+  });
+
+  it("shows only the favorites, without writing them in the URL", () => {
+    const favorites = ["BOAB"];
+    const { result } = renderHook(() => useStockFilters(STOCKS, favorites));
+    act(() => result.current.setFavoritesOnly(true));
+    expect(symbols(result.current.filteredAndSortedStocks)).toEqual(["BOAB"]);
+    expect(window.location.search).toBe("");
+  });
+
+  it("sorts by yield with unknown yields last", () => {
+    const { result } = renderHook(() =>
+      useStockFilters([stock({ symbol: "A", dividendYield: null }), stock({ symbol: "B", dividendYield: 3 }), stock({ symbol: "C", dividendYield: 7 })])
+    );
+    act(() => result.current.handleSort("dividendYield"));
+    expect(symbols(result.current.filteredAndSortedStocks)).toEqual(["C", "B", "A"]);
   });
 });

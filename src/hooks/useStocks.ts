@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/types";
+import type { BRVMResponse, MarketIndex, PendingComposition, StockData } from "@/lib/brvm/types";
 import { apiErrorMessage } from "../utils/api";
 import type { ShowStatus } from "./useStatusMessage";
 
@@ -34,6 +34,8 @@ export function useStocks(showStatus: ShowStatus) {
   const [brvm30Url, setBrvm30Url] = useState("");
   const [compositionVersion, setCompositionVersion] = useState("");
   const [compositionUpdate, setCompositionUpdate] = useState<PendingComposition | null>(null);
+  const [indices, setIndices] = useState<MarketIndex[]>([]);
+  const [sessionDate, setSessionDate] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Dividend resynchronizations, kept per symbol so each drawer only shows its own. */
   const [dividendUpdates, setDividendUpdates] = useState<Record<string, DividendUpdate>>({});
@@ -63,6 +65,8 @@ export function useStocks(showStatus: ShowStatus) {
         if (data.brvm30Url) setBrvm30Url(data.brvm30Url);
         setCompositionVersion(data.compositionVersion ?? "");
         setCompositionUpdate(data.compositionUpdate ?? null);
+        setIndices(data.indices ?? []);
+        setSessionDate(data.sessionDate ?? null);
       } else {
         // Keep the server message and its errorId (audit M-03).
         setError(apiErrorMessage(data, "Une erreur est survenue"));
@@ -94,6 +98,8 @@ export function useStocks(showStatus: ShowStatus) {
       if (data.success) {
         if (Array.isArray(data.stocks)) setStocks(data.stocks);
         if (data.lastSync) setLastSync(data.lastSync);
+        if (Array.isArray(data.indices)) setIndices(data.indices);
+        if (data.sessionDate !== undefined) setSessionDate(data.sessionDate);
         if (typeof data.compositionVersion === "string") setCompositionVersion(data.compositionVersion);
         if (data.compositionUpdate !== undefined) {
           setCompositionUpdate(data.compositionUpdate ?? null);
@@ -200,6 +206,8 @@ export function useStocks(showStatus: ShowStatus) {
     brvm30Url,
     compositionVersion,
     compositionUpdate,
+    indices,
+    sessionDate,
     error,
     dividendUpdates,
     fetchStocks,

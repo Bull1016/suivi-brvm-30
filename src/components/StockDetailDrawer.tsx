@@ -12,8 +12,10 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import type { BulletinSource, CompanyDescriptionOrigin, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
-import { formatPrice, formatVariation } from "../utils/formatters";
+import { formatPrice, formatVariation, formatYield } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { FavoriteButton } from "./FavoriteButton";
+import { GlossaryHint } from "./GlossaryHint";
 import { FundamentalsSummary } from "./stock/FundamentalsSummary";
 
 interface StockDetailDrawerProps {
@@ -34,6 +36,8 @@ interface StockDetailDrawerProps {
   /** Whether the comparator already holds its maximum of stocks. */
   isComparisonFull: boolean;
   onToggleCompare: (symbol: string) => void;
+  isFavorite: boolean;
+  onToggleFavorite: (symbol: string) => void;
 }
 
 export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
@@ -49,7 +53,9 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
   lastYear,
   isCompared,
   isComparisonFull,
-  onToggleCompare
+  onToggleCompare,
+  isFavorite,
+  onToggleFavorite
 }) => {
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
@@ -130,6 +136,8 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
                   </h2>
                 </div>
               </div>
+              <div className="flex shrink-0">
+              <FavoriteButton symbol={selectedStock.symbol} isFavorite={isFavorite} onToggle={onToggleFavorite} />
               <button
                 ref={closeButtonRef}
                 onClick={onClose}
@@ -138,6 +146,7 @@ export const StockDetailDrawer: React.FC<StockDetailDrawerProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
+              </div>
             </div>
 
             {/* Drawer Content */}
@@ -182,9 +191,15 @@ formatVariation(selectedStock.variation)
                   <span className="text-xs font-bold text-ink tabular-nums mt-0.5 block">{formatPrice(selectedStock.low)}</span>
                 </div>
                 <div className="pl-2">
-                  <span className="text-xs text-ink/70 uppercase font-bold block">Dividende ({lastYear})</span>
+                  <span className="text-xs text-ink/70 uppercase font-bold block">Dividende net ({selectedStock.latestDividendYear ?? lastYear})</span>
                   <span className="text-xs font-bold text-ink tabular-nums mt-0.5 block">{formatPrice(selectedStock.latestDividend)}</span>
                 </div>
+              </div>
+
+              <div className="text-center">
+                <span className="text-ink/80">Rendement net : </span>
+                <strong className="tabular-nums">{formatYield(selectedStock.dividendYield)}</strong>
+                <GlossaryHint id="dividendYield" />
               </div>
 
               {/* Fundamental analysis summary + link to /action/<SYMB> (plan phase 5) */}
@@ -246,7 +261,7 @@ formatVariation(selectedStock.variation)
                       <tr className="bg-ink text-paper uppercase font-bold text-xs">
                         <th className="py-2.5 px-3">Année</th>
                         <th className="py-2.5 px-3 text-center">Statut de versement</th>
-                        <th className="py-2.5 px-3 text-right">Montant brut / Action</th>
+                        <th className="py-2.5 px-3 text-right">Montant net / Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-ink/10">

@@ -9,18 +9,25 @@
 ### Suivi des Cotations (BRVM 30)
 - Récupération et synchronisation des cours et variations via scraping structuré (**Cheerio**) de **Sika Finance**.
 - Composition officielle de 30 titres alignée sur l'**Avis n°289-2026** (30 symboles réconciliés, source de référence dans `data/brvm30-composition.json`).
-- Tableau filtrable, responsive et triable par symbole, entreprise, secteur, prix et variation.
+- Tableau filtrable, responsive et triable par symbole, entreprise, secteur, prix, variation, rendement et régularité des dividendes.
 - Drapeau SVG du pays affiché devant le nom de chaque entreprise (🇸🇳, 🇨🇮, 🇧🇫, 🇧🇯, 🇹🇬, 🇲🇱, 🇳🇪).
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
+- **Filtres partageables** : filtres et tri sont inscrits dans l'URL (`q`, `pays`, `secteur`, `dividende`, `min`, `max`, `tri`, `ordre`) ; le bouton retour rétablit la vue précédente.
+- **Mes titres** : l'étoile ajoute un titre aux favoris, gardés dans le navigateur seulement (`localStorage`) ; ils ne figurent pas dans l'URL.
+- **Indices** : BRVM 30, Composite et Prestige de la dernière séance, lus sur les pages Historiques de Sika Finance ; la variation est calculée entre deux clôtures. Seules les dernières valeurs sont conservées.
+- **La séance en bref** : trois plus fortes hausses, trois plus fortes baisses, trois meilleurs rendements, nombre de titres en hausse et en baisse (sur les 30 titres, quels que soient les filtres).
+- **Date de séance et état du marché** : la date n'est affichée que si les cours relevés correspondent à la dernière clôture du Composite. « Heures de séance » suit l'horaire normal (9 h à 15 h GMT, jours ouvrés, fêtes ivoiriennes à date calculable) ; les fêtes annoncées par avis et les séances écourtées ne sont pas prises en compte.
+- **Glossaire** : le bouton « ? » à côté d'un terme (PER, ROE, flottant, bêta…) affiche sa définition (`src/constants/glossary.ts`).
 - **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
-- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, extrêmes, secteur, pays, dividende). La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
+- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, rendement, extrêmes, secteur, pays, dividende). La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
 - **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
 - Calcul dynamique de la régularité des versements sur un cycle glissant de **5 ans** (`année actuelle - 1`).
 - Distinction claire des statuts : `a_jour` (à jour), `en_attente` (publication en attente), `interrompu`, `aucun`.
 - Score de régularité (`0/5` à `5/5`) et mention **Payeur Régulier (D ≥ 3 ans)** pour les entreprises à fort historique.
+- **Rendement net** : dernier dividende net connu ÷ cours actuel, avec l'année du dividende ; « — » si l'une des valeurs manque ou si le résultat dépasse 30 % (cours et dividende incohérents, par exemple juste après un fractionnement).
 - Synchronisation individuelle des dividendes depuis Sika Finance.
 
 ### Catégorisation Sectorielle BRVM

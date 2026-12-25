@@ -17,6 +17,19 @@ export const formatVariation = (variation: number | null | undefined): string =>
   return `${variation > 0 ? "+" : ""}${variation.toFixed(2)}%`;
 };
 
+/** Formats a dividend yield ("6,35 %"); unknown → "—", never "0 %". */
+export const formatYield = (value: number | null | undefined): string => {
+  if (value === undefined || value === null || !Number.isFinite(value)) return MISSING_VALUE;
+  return `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} %`;
+};
+
+/** Formats an index value ("475,96"). */
+export const formatIndexValue = (value: number): string =>
+  new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+
+/** Formats a session date without time zone shift ("2026-12-24" → "24/12/2026"). */
+export const formatSessionDate = (isoDate: string): string => isoDate.split("-").reverse().join("/");
+
 export const formatDate = (dateStr: string): string => {
   if (!dateStr) return "-";
   const d = new Date(dateStr);

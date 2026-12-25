@@ -21,6 +21,7 @@ function stock(overrides: Partial<StockData>): StockData {
     streak: 5,
     dividendStatus: "a_jour",
     latestDividend: 1655,
+    dividendYield: 6.62,
     lastUpdated: "2026-12-01T01:00:00.000Z",
     source: "scraped",
     ...overrides,
@@ -32,27 +33,30 @@ function rows(csv: string): string[] {
   return csv.slice(CSV_BOM.length).split("\r\n").slice(1, -1);
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 
 describe("stocksToCsv (FEAT-11)", () => {
   it("starts with a UTF-8 BOM and a ';' separated header, with CRLF line endings", () => {
     const csv = stocksToCsv([stock({})]);
     expect(csv.startsWith(CSV_BOM)).toBe(true);
     expect(csv.slice(1).split("\r\n")[0]).toBe(
-      "Symbole;Entreprise;Pays;Secteur;Cours (FCFA);Plus haut (FCFA);Plus bas (FCFA);Variation (%);Dernier dividende (FCFA);Statut dividende;Série (années);Dernière mise à jour"
+      "Symbole;Entreprise;Pays;Secteur;Cours (FCFA);Plus haut (FCFA);Plus bas (FCFA);Variation (%);Dernier dividende (FCFA);Rendement net (%);Statut dividende;Série (années);Dernière mise à jour"
     );
     expect(csv.endsWith("\r\n")).toBe(true);
   });
 
   it("writes French decimals, country names and status labels", () => {
     expect(rows(stocksToCsv([stock({})]))).toEqual([
-      "SNTS;Sonatel;Sénégal;Télécommunications;25000;25100;24900,5;1,25;1655;À jour;5;2026-12-01T01:00:00.000Z",
+      "SNTS;Sonatel;Sénégal;Télécommunications;25000;25100;24900,5;1,25;1655;6,62;À jour;5;2026-12-01T01:00:00.000Z",
     ]);
   });
 
   it("leaves empty cells for a pending stock without market data", () => {
-    const pending = stock({ symbol: "BICB", name: "BICI Bénin", country: "bj", currentPrice: null, high: null, low: null, variation: null, latestDividend: null, dividendStatus: "aucun", streak: 0, lastUpdated: "", source: "pending" });
-    expect(rows(stocksToCsv([pending]))).toEqual(["BICB;BICI Bénin;Bénin;Télécommunications;;;;;;Aucun;0;"]);
+    const pending = stock({ symbol: "BICB", name: "BICI Bénin", country: "bj", currentPrice: null, high: null, low: null, variation: null, latestDividend: null, dividendYield: null, dividendStatus: "aucun", streak: 0, lastUpdated: "", source: "pending" });
+    expect(rows(stocksToCsv([pending]))).toEqual(["BICB;BICI Bénin;Bénin;Télécommunications;;;;;;;Aucun;0;"]);
   });
 
   it("quotes values containing ';' or '\"'", () => {
@@ -99,6 +103,9 @@ describe("CSV export of the displayed stocks (FEAT-11)", () => {
       setSelectedCountry: vi.fn(),
       stocksFilteredByOthers: [],
       applyPricePreset: vi.fn(),
+      favoritesOnly: false,
+      setFavoritesOnly: vi.fn(),
+      favoriteCount: 0,
       onExportCsv,
     };
     const { getByRole, rerender } = render(<StockFilters {...props} exportCount={2} />);
