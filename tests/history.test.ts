@@ -46,6 +46,13 @@ describe("Session cleaning", () => {
     expect(cleanSessions(rows, calendar).map(([d]) => d)).toEqual([...calendar]);
   });
 
+  it("removes a holiday copied after the last day of the calendar, not a new session", () => {
+    const calendar = new Set(["2026-12-23", "2026-12-24"]);
+    const rows: PricePoint[] = [["2026-12-23", 232.93, null], ["2026-12-24", 231.14, null], ["2026-12-25", 231.14, null]];
+    expect(cleanSessions(rows, calendar).map(([d]) => d)).toEqual([...calendar]);
+    expect(cleanSessions([...rows, ["2026-12-28", 232.5, null]], calendar).map(([d]) => d)).toEqual([...calendar, "2026-12-28"]);
+  });
+
   it("keeps two sessions with the same close and different volumes", () => {
     expect(cleanSessions([["2026-12-23", 100, 5], ["2026-12-24", 100, 6]])).toHaveLength(2);
   });
