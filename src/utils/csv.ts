@@ -1,4 +1,5 @@
 import type { StockData } from "@/lib/brvm/types";
+import { TABLE_PERIODS } from "./performance";
 import { COUNTRIES_MAP, DIVIDEND_STATUS_LABELS } from "../constants/brvmData";
 
 /** Byte order mark: lets Excel (French locale) read the file as UTF-8. */
@@ -18,6 +19,7 @@ const COLUMNS: { header: string; value: (stock: StockData) => string | number | 
   { header: "Variation (%)", value: (s) => s.variation },
   { header: "Dernier dividende (FCFA)", value: (s) => s.latestDividend },
   { header: "Rendement net (%)", value: (s) => (s.dividendYield != null ? Math.round(s.dividendYield * 100) / 100 : null) },
+  ...TABLE_PERIODS.map((p) => ({ header: `Performance ${p.label.toLowerCase()} (%)`, value: (s: StockData) => s.performances?.[p.id] })),
   { header: "Statut dividende", value: (s) => (s.dividendStatus ? DIVIDEND_STATUS_LABELS[s.dividendStatus] : "") },
   { header: "Série (années)", value: (s) => s.streak },
   { header: "Dernière mise à jour", value: (s) => s.lastUpdated },

@@ -2,7 +2,8 @@ import * as cheerio from "cheerio";
 import { BRVM_SECTORS, DEFAULT_SYMBOL_SECTOR_MAP, SCRAPE_HEADERS } from "./constants.js";
 import { processStockDividends } from "./process.js";
 import { BusinessError } from "./errors.js";
-import type { DividendHistory, MarketIndex, MarketIndexCode, Shareholder, StockData } from "./types.js";
+import { cleanSessions } from "./history.js";
+import type { DividendHistory, MarketIndex, MarketIndexCode, PricePoint, Shareholder, StockData } from "./types.js";
 
 /** Fetches a response body while keeping the abort timeout active until it is read. */
 async function fetchHtmlWithTimeout(
@@ -447,8 +448,55 @@ export function parseHistoryPage(html: string): SikaHistory | null {
   return { avgVolume: Math.round(volumes.reduce((a, b) => a + b, 0) / volumes.length), sessions: volumes.length };
 }
 
+/** Daily closes of the history table of a stock, oldest first, without the holiday copies. */
+export function parseHistoryPoints(html: string): PricePoint[] {
+  if (!html) return [];
+  const $ = cheerio.load(html);
+  const points: PricePoint[] = [];
+  $("table").each((_, table) => {
+    const headers = $(table).find("tr").first().find("th, td").map((__, c) => normalizeLabel($(c).text())).get();
+    const closeIndex = headers.indexOf("cloture");
+    const volumeIndex = headers.indexOf("volume titres");
+    if (headers[0] !== "date" || closeIndex < 0 || volumeIndex < 0) return;
+    $(table).find("tr").each((__, tr) => {
+      const cells = $(tr).find("td").map((___, c) => $(c).text()).get();
+      const date = cells.length > Math.max(closeIndex, volumeIndex) ? frenchDateToIso(cells[0]) : null;
+      const close = date ? parseFrenchNumber(cells[closeIndex]) : null;
+      if (date && close !== null) points.push([date, close, parseFrenchNumber(cells[volumeIndex])]);
+    });
+    return false;
+  });
+  return cleanSessions(points);
+}
+
+/** Longest range answered by one history request (Sika refuses more than three months). */
+export const HISTORY_RANGE_DAYS = 88;
+
+/**
+ * Daily closes of a ticker ("SNTS.sn", "BRVMC") between two ISO dates, from the public form
+ * of the history page. Returns [] when Sika has no data for the range; throws on any other
+ * answer. Used by scripts/backfill-history.ts only, never by a request of the site.
+ */
+export async function fetchHistoryRange(ticker: string, from: string, to: string): Promise<PricePoint[]> {
+  const response = await fetch("https://www.sikafinance.com/api/general/GetHistos", {
+    method: "POST",
+    headers: { ...SCRAPE_HEADERS, "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker, datedeb: from, datefin: to, xperiod: "0" }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body = (await response.json()) as { lst?: { Date?: unknown; Close?: unknown; Volume?: unknown }[] | null; error?: string };
+  if (body.error === "nodata") return [];
+  if (body.error || !Array.isArray(body.lst)) throw new Error(`réponse inattendue (${body.error || "sans liste"})`);
+  return body.lst.flatMap((row): PricePoint[] => {
+    const date = frenchDateToIso(String(row.Date ?? ""));
+    if (!date || typeof row.Close !== "number" || row.Close <= 0) return [];
+    return [[date, row.Close, typeof row.Volume === "number" && row.Volume > 0 ? row.Volume : null]];
+  });
+}
+
 /** Followed indices; the Composite comes first: it dates the session. */
-const INDEX_CODES: readonly MarketIndexCode[] = ["BRVMC", "BRVM30", "BRVMPR"];
+export const INDEX_CODES: readonly MarketIndexCode[] = ["BRVMC", "BRVM30", "BRVMPR"];
 /** Upper bound of one index page download: indices never hold back the quotations for long. */
 const INDEX_TIMEOUT_MS = 10_000;
 
@@ -503,9 +551,18 @@ export function buildMarketIndices(histories: Partial<Record<MarketIndexCode, In
   return indices;
 }
 
-/** Downloads the history pages of the followed indices; a failed page leaves its index out. */
-export async function fetchMarketIndices(): Promise<MarketIndex[]> {
-  const histories: Partial<Record<MarketIndexCode, IndexSession[]>> = {};
+/** Sessions of an index as price points, oldest first. */
+export function indexPoints(sessions: readonly IndexSession[]): PricePoint[] {
+  return sessions.map(({ date, close, volume }): PricePoint => [date, close, volume || null]).reverse();
+}
+
+/**
+ * Downloads the history pages of the followed indices; a failed page leaves its index out.
+ * `histories` receives the sessions read, so they can be recorded without another request.
+ */
+export async function fetchMarketIndices(
+  histories: Partial<Record<MarketIndexCode, IndexSession[]>> = {}
+): Promise<MarketIndex[]> {
   await Promise.all(
     INDEX_CODES.map(async (code) => {
       try {
@@ -582,6 +639,8 @@ export type ScrapedFundamentals = {
   quote: SikaQuoteProfile | null;
   history: SikaHistory | null;
   events: SikaDividendEvent[] | null;
+  /** Daily closes of the history page. */
+  points?: PricePoint[];
   /** Why a block is null (HTTP error, missing table, time budget). */
   errors: string[];
 };
@@ -627,7 +686,10 @@ export async function scrapeStockFundamentals(
         continue;
       }
       if (page.name === "societe") result.company = parseCompanyPage(html);
-      if (page.name === "historiques") result.history = parseHistoryPage(html);
+      if (page.name === "historiques") {
+        result.history = parseHistoryPage(html);
+        result.points = parseHistoryPoints(html);
+      }
       if (page.name === "events") result.events = parseEventsPage(html);
       const parsed = { societe: result.company, historiques: result.history, events: result.events }[page.name];
       if (parsed === null) result.errors.push(`${page.name}: tableau introuvable ou illisible`);

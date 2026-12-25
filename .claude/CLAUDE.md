@@ -62,6 +62,7 @@ npx vitest tests/unit.test.ts           # mode watch
 npm run build               # build Vite → dist/
 npm start                   # Express en production (sert dist/)
 npm run cache:purge -- <options>        # purge des caches IA dans Redis (sans option : usage)
+npm run history:backfill -- <options>   # cinq ans de clôtures Sika dans Redis (accord du propriétaire requis ; --dry-run n'écrit rien)
 npm run check:sectors       # compare les secteurs brvm.org à la composition (réseau requis)
 ```
 
@@ -151,6 +152,10 @@ l'analyse des BOC renvoie un message « non configurée » (502).
   - chaque écriture d'opérateur ajoute une entrée au journal `brvm:audit:<SYMB>` (500 entrées) ;
   - le profil qualitatif IA n'est servi qu'une fois **validé** dans `/admin` (D8) ;
   - un titre qui sort de l'indice perd `quote` et `dividends` mais garde ses champs fondamentaux.
+- **Historique des cours** (`brvm:history:<CODE>`, 30 titres et 3 indices, `lib/brvm/history.ts`) : clôtures
+  Sika **déjà ajustées** des fractionnements, ne jamais leur appliquer `corporate-actions` ; écriture par
+  `recordPriceHistory` sous `withStockLock(code)`, puis `refreshPerformances`. Seule une séance close et datée
+  est enregistrée ; une période non couverte donne `null`, jamais une performance raccourcie.
 - `data/**` est embarqué dans les fonctions Vercel (`includeFiles` de `vercel.json`) : garder ces
   fichiers petits. Ne pas committer de dumps Redis, d'exports ou de gros PDF hors `docs/`.
 - **Changer la composition de l'indice** : suivre la procédure du `README` / audit §12.2.

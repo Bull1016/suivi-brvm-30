@@ -12,7 +12,8 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import type { BulletinSource, CompanyDescriptionOrigin, StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
-import { formatPrice, formatVariation, formatYield } from "../utils/formatters";
+import { TABLE_PERIODS } from "../utils/performance";
+import { formatPercent, formatPrice, formatVariation, formatYield } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { FavoriteButton } from "./FavoriteButton";
 import { GlossaryHint } from "./GlossaryHint";
@@ -201,6 +202,19 @@ formatVariation(selectedStock.variation)
                 <strong className="tabular-nums">{formatYield(selectedStock.dividendYield)}</strong>
                 <GlossaryHint id="dividendYield" />
               </div>
+
+              {/* Price performances, dividends left out */}
+              <dl className="flex justify-between border-y border-ink/20 py-2 text-center whitespace-nowrap tracking-tight" aria-label="Performances du cours">
+                {TABLE_PERIODS.map((p) => {
+                  const value = selectedStock.performances?.[p.id];
+                  return (
+                    <div key={p.id}>
+                      <dt className="text-ink/80">{p.short}</dt>
+                      <dd className="font-bold tabular-nums">{value == null ? "—" : formatPercent(value)}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
 
               {/* Fundamental analysis summary + link to /action/<SYMB> (plan phase 5) */}
               <FundamentalsSummary symbol={selectedStock.symbol} />

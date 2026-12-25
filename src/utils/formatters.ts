@@ -23,6 +23,10 @@ export const formatYield = (value: number | null | undefined): string => {
   return `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)} %`;
 };
 
+/** Formats a signed change in French ("+4,62 %", "-1,20 %"). */
+export const formatPercent = (value: number): string =>
+  `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(value)} %`;
+
 /** Formats an index value ("475,96"). */
 export const formatIndexValue = (value: number): string =>
   new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);

@@ -30,8 +30,52 @@ export interface StockData {
   latestDividendYear?: number | null;
   /** Net dividend yield in % (latestDividend / currentPrice); null when either is unknown. Derived on read. */
   dividendYield?: number | null;
+  /** currentPrice × shares outstanding, in millions of FCFA; null when unknown. Derived on read. */
+  marketCap?: number | null;
+  /** Price performances computed at the last recorded session; absent before the first one. */
+  performances?: Performances;
+  /** Performance over the period chosen in the table (set by the front only). */
+  performance?: number | null;
   lastUpdated: string;
   source: "scraped" | "fallback" | "pending";
+}
+
+/** One session: ISO date, close (FCFA, on the current share base), traded shares (null: unknown). */
+export type PricePoint = [date: string, close: number, volume: number | null];
+
+/** Periods of the price performances. */
+export type PerformancePeriod = "w1" | "m1" | "m3" | "m6" | "ytd" | "y1" | "y5";
+
+/** Price performances in %, dividends left out; null when the history is too short. */
+export type Performances = Record<"w1" | "m1" | "ytd" | "y1" | "y5", number | null>;
+
+/** Risk and liquidity over the last 12 months, or over the shorter history available. */
+export interface RiskProfile {
+  from: string;
+  to: string;
+  sessions: number;
+  /** Annualized volatility of the daily returns, in %. */
+  volatility: number;
+  /** Largest fall from a peak, in % (0 or negative). */
+  maxDrawdown: number;
+  drawdownFrom: string | null;
+  drawdownTo: string | null;
+  /** Share of the market sessions without a trade, in %; null when the market calendar is too short. */
+  untradedShare: number | null;
+}
+
+/** Return with net dividends reinvested, in %, and the number of dividends counted. */
+export interface TotalReturn {
+  value: number;
+  dividends: number;
+}
+
+/** Body returned by GET /api/brvm30/fundamentals/:symbol?view=history (stock or index code). */
+export interface PriceHistoryResponse {
+  success: true;
+  symbol: string;
+  points: PricePoint[];
+  risk: RiskProfile | null;
 }
 
 /** Sika code of a followed market index. */
@@ -85,10 +129,14 @@ export interface BrvmState {
   lastUnchangedAvisUrl?: string;
   /** Candidate composition awaiting explicit human confirmation. */
   pendingComposition?: PendingComposition;
-  /** Market indices of the last session read (no history is kept). */
+  /** Market indices of the last session read. */
   indices?: MarketIndex[];
   /** Session of the served quotations (YYYY-MM-DD); null when it could not be established. */
   sessionDate?: string | null;
+  /** Performances of each stock, computed when `historyDate` was recorded. */
+  performances?: Record<string, Performances>;
+  /** Last session recorded in the price histories. */
+  historyDate?: string;
 }
 
 export interface BulletinItem {

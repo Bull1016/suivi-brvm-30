@@ -17,11 +17,13 @@ import {
   ProfileSection,
   RatiosSection,
 } from "./StockSections";
+import { HistorySection } from "./HistorySection";
 import { ValuationSimulator } from "./ValuationSimulator";
 import { SectorComparator, type ComparedMetric } from "./SectorComparator";
 
 /** Sections of the page, in reading order (plan phase 5). */
 const SECTIONS = [
+  { id: "cours", label: "Cours" },
   { id: "bourse", label: "Bourse" },
   { id: "finances", label: "Finances" },
   { id: "ratios", label: "Ratios" },
@@ -150,6 +152,7 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
 
             <ProvenanceLegend />
 
+            <HistorySection data={data} />
             <MarketSection data={data} onCompare={setCompared} />
             <FinancialsSection data={data} />
             <RatiosSection data={data} onCompare={setCompared} />

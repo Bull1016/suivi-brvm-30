@@ -1,5 +1,6 @@
 import { COUNTRIES_MAP, SECTOR_CONFIG } from "../constants/brvmData";
 import type { StockData } from "@/lib/brvm/types";
+import { TABLE_PERIODS, type TablePeriod } from "./performance";
 
 /** Shareable state of the stocks table: filters and sort, as shown by the toolbar. */
 export interface TableFilters {
@@ -11,6 +12,7 @@ export interface TableFilters {
   maxPrice: string;
   sortField: keyof StockData | "";
   sortDirection: "asc" | "desc";
+  performancePeriod: TablePeriod;
 }
 
 /** Table without any filter, in its default order: gives an empty query string. */
@@ -23,6 +25,7 @@ export const DEFAULT_TABLE_FILTERS: TableFilters = {
   maxPrice: "",
   sortField: "variation",
   sortDirection: "desc",
+  performancePeriod: "ytd",
 };
 
 /** Sort names used in the URL, for the sortable columns only. */
@@ -33,10 +36,11 @@ const SORT_PARAMS: Partial<Record<keyof StockData, string>> = {
   currentPrice: "prix",
   variation: "variation",
   dividendYield: "rendement",
+  performance: "performance",
   streak: "regularite",
 };
 
-const FILTER_PARAMS = ["q", "pays", "secteur", "dividende", "min", "max", "tri", "ordre"] as const;
+const FILTER_PARAMS = ["q", "pays", "secteur", "dividende", "min", "max", "tri", "ordre", "perf"] as const;
 const PRICE_PATTERN = /^\d{1,9}$/;
 
 /** Reads the filters of a query string; an unknown or malformed value is ignored. */
@@ -59,6 +63,7 @@ export function parseTableFilters(search: string): TableFilters {
     maxPrice: price("max"),
     sortField: sort ?? DEFAULT_TABLE_FILTERS.sortField,
     sortDirection: params.get("ordre") === "asc" ? "asc" : "desc",
+    performancePeriod: TABLE_PERIODS.find((p) => p.param === params.get("perf"))?.id ?? DEFAULT_TABLE_FILTERS.performancePeriod,
   };
 }
 
@@ -75,6 +80,9 @@ export function serializeTableFilters(filters: TableFilters, search = ""): strin
   const sort = filters.sortField ? SORT_PARAMS[filters.sortField] : undefined;
   if (sort && filters.sortField !== DEFAULT_TABLE_FILTERS.sortField) params.set("tri", sort);
   if (filters.sortDirection !== DEFAULT_TABLE_FILTERS.sortDirection) params.set("ordre", filters.sortDirection);
+  if (filters.performancePeriod !== DEFAULT_TABLE_FILTERS.performancePeriod) {
+    params.set("perf", TABLE_PERIODS.find((p) => p.id === filters.performancePeriod)!.param);
+  }
   const query = params.toString();
   return query ? `?${query}` : "";
 }

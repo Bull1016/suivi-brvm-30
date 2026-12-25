@@ -12,6 +12,7 @@ import {
   updateQualitative,
   stockFundamentals,
   sectorPeers,
+  priceHistory,
   syncQuotations,
   updateCorporateActions,
 } from "./service.js";
@@ -138,7 +139,8 @@ export const ROUTES: readonly RouteDefinition[] = [
         : missingParam("Symbole ou pays manquant."),
   },
   {
-    // "?view=peers": the stocks of the same sector (PER and beta comparators of the stock page),
+    // "?view=peers": the stocks of the same sector (PER and beta comparators of the stock page);
+    // "?view=history": the daily closes of a stock or an index. All
     // served by the same function to stay within the 12 functions of the Vercel Hobby plan.
     method: "GET",
     path: "/api/brvm30/fundamentals/:symbol",
@@ -146,6 +148,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Impossible de charger l'analyse fondamentale.",
     handle: async ({ params, query }) => {
       if (!params.symbol) return missingParam("Symbole manquant.");
+      if (query.view === "history") return priceHistory(params.symbol);
       return query.view === "peers" ? sectorPeers(params.symbol) : stockFundamentals(params.symbol);
     },
   },
