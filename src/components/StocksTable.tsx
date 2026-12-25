@@ -14,6 +14,8 @@ interface StocksTableProps {
   favorites: readonly string[];
   /** Period of the performance column. */
   performancePeriod: TablePeriod;
+  /** Line shown under the name of a stock, by symbol (values of the ratio filters). */
+  notes?: Record<string, string>;
   onToggleFavorite: (symbol: string) => void;
   /** Text shown when no stock is listed. */
   emptyMessage?: string;
@@ -33,6 +35,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
   onSelectStock,
   favorites,
   performancePeriod,
+  notes = {},
   onToggleFavorite,
   emptyMessage = NO_MATCH_MESSAGE,
   sortField,
@@ -192,6 +195,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                     </span>
                   </div>
                 </div>
+                {notes[stock.symbol] && <p className="mt-1 text-[11px] font-mono font-normal text-ink/80">{notes[stock.symbol]}</p>}
               </div>
               </div>
             );
@@ -286,6 +290,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                           {stock.name}
                         </span>
                       </div>
+                      {notes[stock.symbol] && <p className="mt-1 text-[11px] font-normal text-ink/80">{notes[stock.symbol]}</p>}
                     </td>
 
                     {/* Sector Column */}

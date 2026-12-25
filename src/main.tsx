@@ -1,6 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import {MethodologyPage} from './components/MethodologyPage.tsx';
 import {AdminPage} from './components/AdminPage.tsx';
 import {StockPage} from './components/stock/StockPage.tsx';
 import {resolveRoute} from './utils/route.ts';
@@ -12,6 +13,6 @@ const route = resolveRoute(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {route.page === 'admin' ? <AdminPage /> : route.page === 'stock' ? <StockPage symbol={route.symbol} /> : <App />}
+    {route.page === 'admin' ? <AdminPage /> : route.page === 'methodology' ? <MethodologyPage /> : route.page === 'stock' ? <StockPage symbol={route.symbol} /> : <App />}
   </StrictMode>,
 );

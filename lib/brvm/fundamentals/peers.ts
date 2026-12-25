@@ -1,4 +1,8 @@
-import type { SectorAggregates, SectorPeer } from "../types.js";
+import type { FundamentalAnalysis, RatioPosition, SectorAggregates, SectorPeer } from "../types.js";
+import { RATIO_DIRECTION } from "./snapshot.js";
+
+/** Known values needed in a sector before a stock is compared with its median. */
+export const MIN_SECTOR_VALUES = 3;
 
 /** Median of a list of numbers; null when empty. */
 export function median(values: number[]): number | null {
@@ -38,4 +42,33 @@ export function sectorAggregates(peers: SectorPeer[]): SectorAggregates {
     weightedBeta: betaCap > 0 ? round2(betaWeighted.reduce((sum, p) => sum + p.beta1y * p.marketCap, 0) / betaCap) : null,
     betaCount: withBeta.length,
   };
+}
+
+/** Growth rates compared across a sector, next to the ratios (higher is better). */
+const GROWTH_RATIOS: Record<string, string> = { revenueCagr: "revenue", netIncomeCagr: "netIncome" };
+
+/** Comparable figures of one stock: ratios of the latest accounts and growth over the history; amounts left out. */
+export function comparableRatios(analysis: FundamentalAnalysis): Record<string, number | null> {
+  const ratios: Record<string, number | null> = {};
+  for (const r of analysis.latest) if (r.unit !== "FCFA" && r.unit !== "MFCFA") ratios[r.id] = r.value;
+  for (const [id, line] of Object.entries(GROWTH_RATIOS)) ratios[id] = analysis.history.find((l) => l.id === line)?.cagr.value ?? null;
+  return ratios;
+}
+
+/**
+ * Position of a stock against the median of its sector, ratio by ratio. A ratio known for
+ * fewer than MIN_SECTOR_VALUES stocks is left out: its median would say nothing.
+ */
+export function ratioPositions(own: Record<string, number | null>, sector: readonly Record<string, number | null>[]): Record<string, RatioPosition> {
+  const positions: Record<string, RatioPosition> = {};
+  for (const [id, value] of Object.entries(own)) {
+    if (value === null) continue;
+    const known = sector.map((ratios) => ratios[id]).filter((v): v is number => v !== null && v !== undefined);
+    if (known.length < MIN_SECTOR_VALUES) continue;
+    const middle = round2(median(known)!);
+    const direction = id in GROWTH_RATIOS ? 1 : (RATIO_DIRECTION[id] ?? null);
+    const side = direction === null ? null : value === middle ? "equal" : (value - middle) * direction > 0 ? "better" : "worse";
+    positions[id] = { value, median: middle, count: known.length, side };
+  }
+  return positions;
 }

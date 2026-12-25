@@ -13,6 +13,7 @@ export const GLOSSARY: Record<string, { term: string; definition: string }> = {
   volatility: { term: "Volatilité annualisée", definition: "Ampleur habituelle des variations du cours, ramenée à un an. Plus elle est élevée, plus le cours est agité, à la hausse comme à la baisse." },
   maxDrawdown: { term: "Pire baisse", definition: "Plus forte perte entre un sommet et le creux qui l'a suivi : ce qu'aurait perdu l'acheteur le plus malchanceux de la période." },
   untraded: { term: "Séances sans échange", definition: "Part des jours de bourse où aucun titre n'a changé de main. Plus elle est élevée, plus il peut être long de vendre." },
+  completeness: { term: "Complétude", definition: "Part des informations attendues pour analyser la société qui sont réellement disponibles ici. Elle ne juge pas la société." },
   roe: { term: "ROE", definition: "Résultat net ÷ capitaux propres : ce que rapporte l'argent des actionnaires." },
   roa: { term: "ROA", definition: "Résultat net ÷ total du bilan : ce que rapporte l'ensemble des actifs." },
   eps: { term: "BPA", definition: "Bénéfice par action : résultat net ÷ nombre de titres." },

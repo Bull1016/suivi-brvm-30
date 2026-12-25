@@ -93,8 +93,9 @@ function industrial(): FundamentalsResponse {
 
 /** Serves one response (or a 404) for GET /api/brvm30/fundamentals/:symbol. */
 function stubApi(body: FundamentalsResponse | null) {
-  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
-    body ? new Response(JSON.stringify(body), { status: 200 }) : new Response(JSON.stringify({ success: false, message: "Action non trouvée." }), { status: 404 })
+  // The secondary views (sector, history, bulletins) are unavailable in these tests.
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+    url.includes("view=") ? new Response("{}", { status: 503 }) : body ? new Response(JSON.stringify(body), { status: 200 }) : new Response(JSON.stringify({ success: false, message: "Action non trouvée." }), { status: 404 })
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -220,14 +221,13 @@ describe("Sector comparators (PER, beta)", () => {
 
   it("opens the PER and beta comparators from their icons, loading the peers once", async () => {
     const data = boab();
-    const peers: SectorPeersResponse = { success: true, symbol: "BOAB", sector: "Services Financiers", peers: BANK_PEERS, aggregates: sectorAggregates(BANK_PEERS) };
+    const peers: SectorPeersResponse = { success: true, symbol: "BOAB", sector: "Services Financiers", peers: BANK_PEERS, aggregates: sectorAggregates(BANK_PEERS), positions: {} };
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
-      new Response(JSON.stringify(url.includes("view=peers") ? peers : data), { status: 200 })
+      url.includes("view=notices") ? new Response("{}", { status: 503 }) : new Response(JSON.stringify(url.includes("view=peers") ? peers : data), { status: 200 })
     );
     vi.stubGlobal("fetch", fetchMock);
     const { findByRole, getByRole, queryByRole } = render(<StockPage symbol="BOAB" />);
     await findByRole("heading", { level: 1, name: "Bank Of Africa Bénin" });
-    expect(fetchMock.mock.calls.some(([url]) => url.includes("view=peers"))).toBe(false);
 
     fireEvent.click(getByRole("button", { name: /Comparer le PER/ }));
     const dialog = within(await findByRole("dialog", { name: /PER — secteur Services Financiers/ }));
@@ -268,7 +268,9 @@ describe("Comparator on the stock page (Tonen comments)", () => {
       vi.fn(async (url: string) =>
         url === "/api/brvm30/stocks"
           ? new Response(JSON.stringify({ success: true, stocks: [quoted("SHEC", "Vivo Energy CI", "ci"), quoted("SNTS", "Sonatel", "sn")] }))
-          : new Response(JSON.stringify(page))
+          : url.includes("view=")
+            ? new Response("{}", { status: 503 })
+            : new Response(JSON.stringify(page))
       )
     );
 

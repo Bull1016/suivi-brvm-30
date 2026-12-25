@@ -635,13 +635,20 @@ export async function saveStockDividends(symbol: string, dividends: DividendHist
 
 /** Returns the fundamental fields of one stock record (empty object when nothing is stored). */
 export async function getStockFundamentals(symbol: string): Promise<StockFundamentalsRecord> {
-  const record = (await readRecords([symbol])).get(symbol);
-  const fundamentals: StockFundamentalsRecord = {};
-  if (!record) return fundamentals;
-  for (const field of FUNDAMENTAL_FIELDS) {
-    if (record[field] !== undefined) (fundamentals as Record<string, unknown>)[field] = record[field];
-  }
-  return fundamentals;
+  return (await getStocksFundamentals([symbol]))[0];
+}
+
+/** Returns the fundamental fields of several stocks, in the given order, in a single round trip. */
+export async function getStocksFundamentals(symbols: string[]): Promise<StockFundamentalsRecord[]> {
+  const records = await readRecords(symbols);
+  return symbols.map((symbol) => {
+    const record = records.get(symbol);
+    const fundamentals: StockFundamentalsRecord = {};
+    for (const field of FUNDAMENTAL_FIELDS) {
+      if (record?.[field] !== undefined) (fundamentals as Record<string, unknown>)[field] = record[field];
+    }
+    return fundamentals;
+  });
 }
 
 /**
@@ -1019,6 +1026,14 @@ export async function getBulletinAnalysis(dateCode: string): Promise<BulletinAna
     return await redis.get<BulletinAnalysis>(CACHE_KEYS.bulletinAnalysis(dateCode));
   }
   return readExpiring(memoryBulletins, dateCode);
+}
+
+/** Returns the cached analyses of several bulletins, in the given order (null when not analyzed). */
+export async function getBulletinAnalyses(dateCodes: string[]): Promise<(BulletinAnalysis | null)[]> {
+  if (dateCodes.length === 0) return [];
+  const redis = getRedis();
+  if (redis) return await redis.mget<(BulletinAnalysis | null)[]>(...dateCodes.map(CACHE_KEYS.bulletinAnalysis));
+  return dateCodes.map((dateCode) => readExpiring(memoryBulletins, dateCode));
 }
 
 /** Saves a bulletin analysis to memory and Redis, both expiring after 30 days. */

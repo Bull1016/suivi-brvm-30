@@ -51,6 +51,8 @@ interface StockFiltersProps {
   /** Period of the performance column. */
   performancePeriod: TablePeriod;
   setPerformancePeriod: (period: TablePeriod) => void;
+  /** Also clears the ratio filters, shown in their own panel. */
+  onResetAll?: () => void;
   /** Number of stocks currently displayed (filtered), exported by the CSV button. */
   exportCount: number;
   /** Exports the displayed stocks, filtered and sorted, as CSV (FEAT-11). */
@@ -80,6 +82,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
   favoriteCount,
   performancePeriod,
   setPerformancePeriod,
+  onResetAll,
   exportCount,
   onExportCsv
 }) => {
@@ -99,6 +102,7 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
     (minPrice !== "" || maxPrice !== "" || pricePreset !== "ALL" ? 1 : 0);
 
   const clearAllFilters = () => {
+    onResetAll?.();
     setFavoritesOnly(false);
     setSearchTerm("");
     setDividendFilter("ALL");

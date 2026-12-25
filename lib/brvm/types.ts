@@ -450,6 +450,53 @@ export interface SectorPeersResponse {
   /** Every stock of the sector in the index, the requested one included. */
   peers: SectorPeer[];
   aggregates: SectorAggregates;
+  /** Ratios of the requested stock known for at least 3 stocks of the sector, by ratio id. */
+  positions: Record<string, RatioPosition>;
+}
+
+/** One ratio of a stock against the median of its sector. */
+export interface RatioPosition {
+  value: number;
+  median: number;
+  /** Stocks of the sector with a known value, this one included. */
+  count: number;
+  /** Side of the median, read in the direction of the ratio; null when it has none. */
+  side: "better" | "worse" | "equal" | null;
+}
+
+/** Figures of one stock for the ratio filters and the dividend calendar. */
+export interface MarketFundamentals {
+  symbol: string;
+  latestYear: number | null;
+  /** Completeness score, in %. */
+  completeness: number;
+  /** Ratios of the latest annual accounts, by id; null when missing or not meaningful. */
+  ratios: Record<string, number | null>;
+  dividendEvents: Pick<ServedDividendEvent, "exDate" | "paymentDate" | "netAdjustedAmount" | "basisUnverified">[];
+}
+
+/** Body returned by GET /api/brvm30/fundamentals/ALL?view=market. */
+export interface MarketFundamentalsResponse {
+  success: true;
+  stocks: MarketFundamentals[];
+}
+
+/** Passages of one analyzed bulletin that name a stock. */
+export interface StockNotice {
+  dateCode: string;
+  date: string;
+  url: string;
+  passages: string[];
+}
+
+/** Body returned by GET /api/brvm30/fundamentals/:symbol?view=notices. */
+export interface StockNoticesResponse {
+  success: true;
+  symbol: string;
+  notices: StockNotice[];
+  /** Bulletins already analyzed, among the `listed` latest ones. */
+  analyzed: number;
+  listed: number;
 }
 
 /** Unit of a computed ratio. */
