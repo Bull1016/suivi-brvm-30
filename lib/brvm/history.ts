@@ -46,8 +46,10 @@ export function cleanSessions(points: readonly PricePoint[], calendar?: Readonly
   return sorted.filter(([date, close, volume], i) => {
     const previous = sorted[i - 1];
     if (previous && volume && previous[1] === close && previous[2] === volume) return false;
-    // Outside the span of the calendar, nothing can be said.
-    return !days || date < days[0] || date > days[days.length - 1] || calendar!.has(date);
+    if (!days || date < days[0]) return true;
+    // After the last known trading day, an unchanged close is taken for a holiday copy.
+    if (date > days[days.length - 1]) return previous?.[1] !== close;
+    return calendar!.has(date);
   });
 }
 
