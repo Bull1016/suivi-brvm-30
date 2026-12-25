@@ -17,6 +17,10 @@ import {
   ProfileSection,
   RatiosSection,
 } from "./StockSections";
+import { BriefSection } from "./BriefSection";
+import { NoticesSection } from "./NoticesSection";
+import { SectorPositionSection } from "./SectorPositionSection";
+import { METHODOLOGY_PATH } from "../../utils/route";
 import { HistorySection } from "./HistorySection";
 import { ValuationSimulator } from "./ValuationSimulator";
 import { SectorComparator, type ComparedMetric } from "./SectorComparator";
@@ -27,7 +31,9 @@ const SECTIONS = [
   { id: "bourse", label: "Bourse" },
   { id: "finances", label: "Finances" },
   { id: "ratios", label: "Ratios" },
+  { id: "secteur", label: "Secteur" },
   { id: "dividendes", label: "Dividendes" },
+  { id: "annonces", label: "Annonces" },
   { id: "profil", label: "Profil" },
   { id: "valorisation", label: "Valorisation" },
   { id: "completude", label: "Complétude" },
@@ -49,7 +55,7 @@ const BackLink: React.FC = () => (
 export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
   const { data, error, isLoading, notFound } = useFundamentals(symbol);
   const [compared, setCompared] = React.useState<ComparedMetric | null>(null);
-  const peers = useSectorPeers(symbol, compared !== null);
+  const peers = useSectorPeers(symbol, data !== null);
   const closeComparator = React.useCallback(() => setCompared(null), []);
 
   // Comparator of the table (FEAT-11): same selection, kept for the tab across pages.
@@ -135,6 +141,8 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
               )}
             </header>
 
+            <BriefSection data={data} positions={peers.data?.positions} />
+
             <nav aria-label="Sections de l'analyse">
               <ul className="flex flex-wrap gap-2">
                 {SECTIONS.map((s) => (
@@ -156,7 +164,9 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
             <MarketSection data={data} onCompare={setCompared} />
             <FinancialsSection data={data} />
             <RatiosSection data={data} onCompare={setCompared} />
+            <SectorPositionSection data={data} peers={peers.data} isLoading={peers.isLoading} error={peers.error} />
             <DividendsSection data={data} />
+            <NoticesSection symbol={data.symbol} />
             <ProfileSection data={data} />
             <ValuationSimulator data={data} />
             <CompletenessSection data={data} />
@@ -164,7 +174,11 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
 
             <p className="text-ink/70">
               Informations à caractère indicatif, issues de Sika Finance et de saisies d'opérateurs : ce n'est pas un conseil en
-              investissement.
+              investissement.{" "}
+              <a href={METHODOLOGY_PATH} className="underline hover:no-underline">
+                Voir la méthodologie
+              </a>
+              .
             </p>
           </>
         )}

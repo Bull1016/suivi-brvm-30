@@ -86,6 +86,8 @@ Je laisse de côté MACD, Bollinger et RSI : sur des titres peu échangés, ces 
 
 ### Lot 3 — Exploiter les fondamentaux déjà collectés
 
+> **Réalisé.** Pour 3.7, la position par dimension face à la médiane du secteur remplace un score global. Le P/B et le ROE (3.1, 3.4) attendent la saisie des capitaux propres dans `/admin` : Sika ne les publie pas. Les annonces (3.5) couvrent les seuls bulletins récents déjà analysés.
+
 | # | Amélioration | Contenu | Valeur | Effort |
 |---|---|---|---|---|
 | 3.1 | **Filtres par ratio** | Capitalisation, PER, P/B, ROE, marge, rendement, complétude. Une valeur absente est exclue avec un compteur visible, jamais traitée comme 0. | ★★★ | M |

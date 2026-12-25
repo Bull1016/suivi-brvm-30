@@ -12,6 +12,10 @@ import { useBulletins } from "./hooks/useBulletins";
 import { downloadStocksCsv } from "./utils/csv";
 import { useComparison } from "./hooks/useComparison";
 import { useFavorites } from "./hooks/useFavorites";
+import { useMarketFundamentals } from "./hooks/useMarketFundamentals";
+import { useRatioFilters } from "./hooks/useRatioFilters";
+import { METHODOLOGY_PATH } from "./utils/route";
+import { ratioCoverage, ratioNote } from "./utils/ratioFilters";
 import { ComparisonBar } from "./components/ComparisonBar";
 import { ComparisonPanel } from "./components/ComparisonPanel";
 
@@ -23,6 +27,8 @@ import { NavigationTabs, TabType } from "./components/NavigationTabs";
 import { BentoMetrics } from "./components/BentoMetrics";
 import { MarketMovers } from "./components/MarketMovers";
 import { StockFilters } from "./components/StockFilters";
+import { RatioFilters } from "./components/RatioFilters";
+import { DividendCalendar } from "./components/DividendCalendar";
 import { StocksTable } from "./components/StocksTable";
 import { DividendLegend } from "./components/DividendLegend";
 import { StockDetailDrawer } from "./components/StockDetailDrawer";
@@ -59,7 +65,18 @@ export default function App() {
     syncStockDividends,
   } = useStocks(showStatus);
   const { favorites, toggleFavorite } = useFavorites();
-  const filters = useStockFilters(stocks, favorites);
+  const ratioFilters = useRatioFilters();
+  const [isRatioPanelUsed, setIsRatioPanelUsed] = useState(false);
+  const market = useMarketFundamentals(isRatioPanelUsed || ratioFilters.activeCount > 0 || activeTab === "DIVIDENDS");
+  const filters = useStockFilters(stocks, favorites, ratioFilters.bounds, market.bySymbol);
+  const coverage = useMemo(() => (market.bySymbol ? ratioCoverage(stocks, market.bySymbol) : null), [stocks, market.bySymbol]);
+  const ratioNotes = useMemo(
+    () =>
+      market.bySymbol && ratioFilters.activeCount > 0
+        ? Object.fromEntries(stocks.map((s) => [s.symbol, ratioNote(s, market.bySymbol?.[s.symbol], ratioFilters.bounds)]))
+        : undefined,
+    [stocks, market.bySymbol, ratioFilters.bounds, ratioFilters.activeCount]
+  );
   const {
     bulletins,
     isLoadingBulletins,
@@ -168,8 +185,22 @@ export default function App() {
               favoriteCount={favorites.length}
               performancePeriod={filters.performancePeriod}
               setPerformancePeriod={filters.setPerformancePeriod}
+              onResetAll={ratioFilters.clear}
               exportCount={filters.filteredAndSortedStocks.length}
               onExportCsv={() => downloadStocksCsv(filters.filteredAndSortedStocks)}
+            />
+
+            <RatioFilters
+              bounds={ratioFilters.bounds}
+              onChange={ratioFilters.setBound}
+              onClear={ratioFilters.clear}
+              onOpen={() => setIsRatioPanelUsed(true)}
+              coverage={coverage}
+              total={stocks.length}
+              isLoading={market.isLoading}
+              error={market.error}
+              onRetry={market.retry}
+              excluded={filters.excludedForMissingRatio}
             />
 
             {/* Data table */}
@@ -179,6 +210,7 @@ export default function App() {
               onSelectStock={selectStock}
               favorites={favorites}
               performancePeriod={filters.performancePeriod}
+              notes={ratioNotes}
               onToggleFavorite={toggleFavorite}
               emptyMessage={
                 filters.favoritesOnly && favorites.length === 0
@@ -194,6 +226,19 @@ export default function App() {
 
             {/* Dividend eligibility legend */}
             <DividendLegend lastYear={lastYear} />
+        </div>
+
+        {/* ── DIVIDENDS TAB ───────────────────────────────────────── */}
+        <div id="dividends-panel" role="tabpanel" aria-labelledby="dividends-tab" hidden={activeTab !== "DIVIDENDS"}>
+          {activeTab === "DIVIDENDS" && (
+            <DividendCalendar
+              stocks={filters.processedStocks}
+              bySymbol={market.bySymbol}
+              isLoading={market.isLoading}
+              error={market.error}
+              onRetry={market.retry}
+            />
+          )}
         </div>
 
         {/* ── BULLETINS TAB ───────────────────────────────────────── */}
@@ -230,6 +275,12 @@ export default function App() {
             </Suspense>
             )}
         </div>
+
+        <footer className="font-mono text-xs">
+          <a href={METHODOLOGY_PATH} className="inline-flex min-h-[44px] items-center underline hover:no-underline">
+            Méthodologie : sources, calculs et limites
+          </a>
+        </footer>
       </main>
 
       {/* Slide-in detail drawer */}

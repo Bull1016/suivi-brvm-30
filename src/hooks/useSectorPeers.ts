@@ -4,7 +4,7 @@ import { apiErrorMessage } from "../utils/api";
 import { isAbortError } from "../utils/abort";
 
 /**
- * Loads GET /api/brvm30/fundamentals/:symbol?view=peers once `enabled` (the first time a comparator opens),
+ * Loads GET /api/brvm30/fundamentals/:symbol?view=peers once `enabled`,
  * then keeps the result for that symbol. A new symbol or an unmount aborts the request in flight.
  */
 export function useSectorPeers(symbol: string, enabled: boolean) {

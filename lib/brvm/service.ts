@@ -26,6 +26,8 @@ import {
   saveCorporateActions,
   getDescription,
   getStockFundamentals,
+  getStocksFundamentals,
+  getBulletinAnalyses,
   getDivCursor,
   getPriceHistory,
   recordPriceHistory,
@@ -54,7 +56,8 @@ import { getBulletinAnalysis, saveBulletinAnalysis } from "./store.js";
 import { checkRateLimit } from "./http.js";
 import { BusinessError, internalError } from "./errors.js";
 import { adjustDividendEvent, adjustFinancialPeriod } from "./fundamentals/adjust.js";
-import { sectorAggregates } from "./fundamentals/peers.js";
+import { comparableRatios, ratioPositions, sectorAggregates } from "./fundamentals/peers.js";
+import { extractPassages, stockAliases } from "./notices.js";
 import type {
   BulletinAnalysis,
   CorporateAction,
@@ -67,6 +70,8 @@ import type {
   QualitativeProfile,
   SectorPeer,
   SectorPeersResponse,
+  MarketFundamentalsResponse,
+  StockNoticesResponse,
   StockData,
   StockFundamentalsRecord,
 } from "./types.js";
@@ -694,12 +699,10 @@ export async function sectorPeers(symbol: string) {
   if (!stock) return UNKNOWN_STOCK_RESPONSE;
 
   const sameSector = state.stocks.filter((s) => s.sector === stock.sector);
-  const [records, allActions] = await Promise.all([
-    Promise.all(sameSector.map((s) => getStockFundamentals(s.symbol))),
-    getCorporateActions(),
-  ]);
+  const all = await servedFundamentals(sameSector);
+  const ratios = all.map((served) => comparableRatios(served.analysis));
   const peers: SectorPeer[] = sameSector.map((s, i) => {
-    const served = buildFundamentals(s, records[i], allActions);
+    const served = all[i];
     const per = served.analysis.latest.find((r) => r.id === "per");
     return {
       symbol: s.symbol,
@@ -718,6 +721,60 @@ export async function sectorPeers(symbol: string) {
     sector: stock.sector,
     peers,
     aggregates: sectorAggregates(peers),
+    positions: ratioPositions(ratios[sameSector.indexOf(stock)], ratios),
+  };
+  return { status: 200 as const, body };
+}
+
+/** Served fundamentals of several stocks, read in one round trip. */
+async function servedFundamentals(stocks: StockData[]): Promise<FundamentalsResponse[]> {
+  const [records, allActions] = await Promise.all([getStocksFundamentals(stocks.map((s) => s.symbol)), getCorporateActions()]);
+  return stocks.map((stock, i) => buildFundamentals(stock, records[i], allActions));
+}
+
+/** Ratios, completeness and dividend events of every stock (ratio filters, dividend calendar). */
+export async function marketFundamentals() {
+  const { stocks } = await getState();
+  const body: MarketFundamentalsResponse = {
+    success: true,
+    stocks: (await servedFundamentals(stocks)).map((served) => ({
+      symbol: served.symbol,
+      latestYear: served.analysis.latestYear,
+      completeness: served.analysis.completeness.score,
+      ratios: comparableRatios(served.analysis),
+      dividendEvents: served.dividendEvents.map(({ exDate, paymentDate, netAdjustedAmount, basisUnverified }) => ({
+        exDate,
+        ...(paymentDate ? { paymentDate } : {}),
+        netAdjustedAmount,
+        ...(basisUnverified ? { basisUnverified } : {}),
+      })),
+    })),
+  };
+  return { status: 200 as const, body };
+}
+
+/**
+ * Passages about one stock in the bulletins already analyzed. Only cached analyses are read:
+ * opening a stock page never starts an AI analysis.
+ */
+export async function stockNotices(symbol: string) {
+  const target = symbol.trim().toUpperCase();
+  const { stocks } = await getState();
+  const stock = stocks.find((s) => s.symbol.toUpperCase() === target);
+  if (!stock) return UNKNOWN_STOCK_RESPONSE;
+  const bulletins = await scrapeOfficialBulletins();
+  const analyses = await getBulletinAnalyses(bulletins.map((b) => b.dateCode));
+  const aliases = stockAliases(stock, stocks);
+  const notices = bulletins.flatMap((b, i) => {
+    const passages = analyses[i] ? extractPassages(analyses[i].analysis, aliases) : [];
+    return passages.length > 0 ? [{ dateCode: b.dateCode, date: b.dateStr, url: b.url, passages }] : [];
+  });
+  const body: StockNoticesResponse = {
+    success: true,
+    symbol: stock.symbol,
+    notices,
+    analyzed: analyses.filter(Boolean).length,
+    listed: bulletins.length,
   };
   return { status: 200 as const, body };
 }

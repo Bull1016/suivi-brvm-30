@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { StockData } from "@/lib/brvm/types";
+import type { MarketFundamentals, StockData } from "@/lib/brvm/types";
 import { DEFAULT_SYMBOL_SECTOR_FALLBACK } from "../constants/brvmData";
+import { activeRatioFilters, matchRatios, type RatioBounds } from "../utils/ratioFilters";
 import { parseTableFilters, serializeTableFilters } from "../utils/filterUrl";
 
 export type DividendFilter = "ALL" | "ELIGIBLE" | "INELIGIBLE";
@@ -12,6 +13,7 @@ export const REGULAR_PAYER_STREAK = 3;
 
 /** Stable default, so that the memoized lists do not change on every render. */
 const NO_FAVORITES: readonly string[] = [];
+const NO_BOUNDS: RatioBounds = {};
 
 /** Price bounds of each preset of the filter toolbar. */
 const PRICE_PRESETS: Record<string, { min: string; max: string }> = {
@@ -50,8 +52,14 @@ export function compareStocks(a: StockData, b: StockData, field: keyof StockData
  * Search, sector, country, dividend, price and favorites filters of the stocks table, and its
  * sort. Filters and sort are mirrored in the URL (FEAT-04), so a view can be shared and the
  * back button returns to the previous one. Favorites are personal: they stay out of the URL.
+ * The ratio filters (useRatioFilters) apply once `fundamentals` is loaded.
  */
-export function useStockFilters(stocks: StockData[], favorites: readonly string[] = NO_FAVORITES) {
+export function useStockFilters(
+  stocks: StockData[],
+  favorites: readonly string[] = NO_FAVORITES,
+  ratioBounds: RatioBounds = NO_BOUNDS,
+  fundamentals: Record<string, MarketFundamentals> | null = null
+) {
   const [initial] = useState(() => parseTableFilters(window.location.search));
   const [searchTerm, setSearchTerm] = useState(initial.searchTerm);
   const [selectedCountry, setSelectedCountry] = useState(initial.selectedCountry);
@@ -133,7 +141,7 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
   }, [processedStocks]);
 
   // Filters other than sector and country (favorites, search, dividend, price range)
-  const baseFilteredStocks = useMemo(() => {
+  const nonRatioStocks = useMemo(() => {
     let result = favoritesOnly ? processedStocks.filter((s) => favorites.includes(s.symbol)) : processedStocks;
 
     if (searchTerm.trim() !== "") {
@@ -163,6 +171,16 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
     return result;
   }, [processedStocks, favoritesOnly, favorites, searchTerm, dividendFilter, minPrice, maxPrice]);
 
+  // Ratio filters: a stock without the figure is left out, and named by the toolbar.
+  const { baseFilteredStocks, withoutRatio } = useMemo(() => {
+    if (!fundamentals || activeRatioFilters(ratioBounds).length === 0) return { baseFilteredStocks: nonRatioStocks, withoutRatio: [] };
+    const matches = nonRatioStocks.map((stock) => ({ stock, match: matchRatios(stock, fundamentals[stock.symbol], ratioBounds) }));
+    return {
+      baseFilteredStocks: matches.filter((m) => m.match === "pass").map((m) => m.stock),
+      withoutRatio: matches.filter((m) => m.match === "missing").map((m) => m.stock),
+    };
+  }, [nonRatioStocks, ratioBounds, fundamentals]);
+
   // Stocks used for the sector badge counts (respects the selected country)
   const stocksForSectorCounts = useMemo(() => {
     if (selectedCountry === "ALL") return baseFilteredStocks;
@@ -190,7 +208,12 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
     return result;
   }, [baseFilteredStocks, selectedCountry, selectedSector, sortField, sortDirection]);
 
+  const excludedForMissingRatio = withoutRatio
+    .filter((s) => (selectedCountry === "ALL" || s.country === selectedCountry.toLowerCase()) && (selectedSector === "ALL" || s.sector === selectedSector))
+    .map((s) => s.symbol);
+
   return {
+    excludedForMissingRatio,
     searchTerm,
     setSearchTerm,
     selectedCountry,

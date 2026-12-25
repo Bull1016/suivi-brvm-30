@@ -21,6 +21,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/methodologie",
+      "destination": "/index.html"
+    },
+    {
       "source": "/action/:symbol",
       "destination": "/index.html"
     }
