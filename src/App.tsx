@@ -166,6 +166,8 @@ export default function App() {
               favoritesOnly={filters.favoritesOnly}
               setFavoritesOnly={filters.setFavoritesOnly}
               favoriteCount={favorites.length}
+              performancePeriod={filters.performancePeriod}
+              setPerformancePeriod={filters.setPerformancePeriod}
               exportCount={filters.filteredAndSortedStocks.length}
               onExportCsv={() => downloadStocksCsv(filters.filteredAndSortedStocks)}
             />
@@ -176,6 +178,7 @@ export default function App() {
               selectedStock={selectedStock}
               onSelectStock={selectStock}
               favorites={favorites}
+              performancePeriod={filters.performancePeriod}
               onToggleFavorite={toggleFavorite}
               emptyMessage={
                 filters.favoritesOnly && favorites.length === 0

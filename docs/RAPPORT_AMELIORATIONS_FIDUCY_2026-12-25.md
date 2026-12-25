@@ -69,6 +69,8 @@ Valeur : ★ à ★★★. Effort : S (petit), M (moyen), L (grand).
 
 ### Lot 2 — Historique des cours (FEAT-06)
 
+> **État au 25/12/2026** : 2.1 à 2.8 développés. La reprise de 5 ans (2.2) n'a pas été lancée : elle écrit dans le Redis de production. Droits : Sika ne publie aucune condition de réutilisation et affiche « Tous droits réservés » ; la republication de l'historique reste une décision du propriétaire.
+
 | # | Amélioration | Contenu | Valeur | Effort |
 |---|---|---|---|---|
 | 2.1 | **Stockage des clôtures** | Date, clôture et volume, pour les 30 titres et les 3 indices. | ★★★ | M |

@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { StockData } from "@/lib/brvm/types";
 import { COUNTRIES_MAP, DIVIDEND_STATUS_LABELS } from "../constants/brvmData";
 import { formatPrice, formatVariation, formatYield, MISSING_VALUE } from "../utils/formatters";
+import { ComparisonChart } from "./ComparisonChart";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { useComparedPer, type ComparedPer } from "../hooks/useComparedPer";
 import { formatWithUnit } from "../utils/fundamentalsFormat";
@@ -104,6 +105,9 @@ export const ComparisonPanel: React.FC<ComparisonPanelProps> = ({ isOpen, compar
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="p-4 sm:p-5 border-t-2 border-ink">
+          <ComparisonChart symbols={compared.map((s) => s.symbol)} />
         </div>
       </div>
     </>

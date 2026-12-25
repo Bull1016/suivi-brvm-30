@@ -60,7 +60,7 @@ describe("Favorites (FEAT-01)", () => {
     const onSelectStock = vi.fn();
     const onToggleFavorite = vi.fn();
     const { getAllByRole } = render(
-      <StocksTable stocks={[stock("SNTS")]} selectedStock={null} onSelectStock={onSelectStock} favorites={["SNTS"]}
+      <StocksTable stocks={[stock("SNTS")]} selectedStock={null} onSelectStock={onSelectStock} favorites={["SNTS"]} performancePeriod="ytd"
         onToggleFavorite={onToggleFavorite} sortField="" sortDirection="asc" onSort={vi.fn()} error={null} />
     );
     const stars = getAllByRole("button", { name: "SNTS dans mes titres" });
@@ -78,7 +78,7 @@ describe("Favorites (FEAT-01)", () => {
 
 describe("Filters in the URL (FEAT-04)", () => {
   it("round-trips every filter", () => {
-    const query = "?q=boa&pays=bj&secteur=Services+Financiers&dividende=regulier&min=2500&max=10000&tri=rendement&ordre=asc";
+    const query = "?q=boa&pays=bj&secteur=Services+Financiers&dividende=regulier&min=2500&max=10000&tri=rendement&ordre=asc&perf=1a";
     expect(serializeTableFilters(parseTableFilters(query))).toBe(query);
     expect(serializeTableFilters(parseTableFilters(""))).toBe("");
   });

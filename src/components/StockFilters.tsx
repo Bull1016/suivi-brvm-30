@@ -1,4 +1,5 @@
 import React from "react";
+import { TABLE_PERIODS, type TablePeriod } from "../utils/performance";
 import { Search, X, SlidersHorizontal, RotateCcw, Download, Star } from "lucide-react";
 import { SECTOR_CONFIG, COUNTRIES_MAP } from "../constants/brvmData";
 import type { StockData } from "@/lib/brvm/types";
@@ -47,6 +48,9 @@ interface StockFiltersProps {
   favoritesOnly: boolean;
   setFavoritesOnly: (only: boolean) => void;
   favoriteCount: number;
+  /** Period of the performance column. */
+  performancePeriod: TablePeriod;
+  setPerformancePeriod: (period: TablePeriod) => void;
   /** Number of stocks currently displayed (filtered), exported by the CSV button. */
   exportCount: number;
   /** Exports the displayed stocks, filtered and sorted, as CSV (FEAT-11). */
@@ -74,6 +78,8 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
   favoritesOnly,
   setFavoritesOnly,
   favoriteCount,
+  performancePeriod,
+  setPerformancePeriod,
   exportCount,
   onExportCsv
 }) => {
@@ -245,6 +251,23 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
               <option value="2500_10000">2 500 – 10 000 FCFA</option>
               <option value="OVER_10000">&gt; 10 000 FCFA</option>
               {pricePreset === "CUSTOM" && <option value="CUSTOM">Personnalisé</option>}
+            </select>
+          </div>
+
+          {/* Dropdown: période de la colonne Performance */}
+          <div className="h-9 sm:h-11">
+            <label htmlFor="performance-select" className="sr-only">Période de la performance</label>
+            <select
+              id="performance-select"
+              value={performancePeriod}
+              onChange={(e) => setPerformancePeriod(e.target.value as TablePeriod)}
+              className="h-full bg-white border-2 border-ink text-xs font-bold font-mono text-ink px-2.5 sm:px-3 pr-6 sm:pr-7 focus:ring-2 focus:ring-blue-500 outline-none cursor-pointer"
+            >
+              {TABLE_PERIODS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Perf.: {p.label}
+                </option>
+              ))}
             </select>
           </div>
 

@@ -3,6 +3,7 @@ import type { StockData } from "@/lib/brvm/types";
 import { formatPrice, formatVariation, formatYield } from "../utils/formatters";
 import { compareStocks } from "../hooks/useStockFilters";
 import { GlossaryHint } from "./GlossaryHint";
+import { MarketMap } from "./MarketMap";
 
 /** Number of stocks in each list. */
 const LIST_SIZE = 3;
@@ -66,6 +67,7 @@ const MoverList: React.FC<MoverListProps> = ({ title, hint, stocks, empty, value
 /** Rises, falls and best yields among the 30 stocks, whatever the filters of the table. */
 export const MarketMovers: React.FC<{ stocks: StockData[]; onSelectStock: (stock: StockData) => void }> = ({ stocks, onSelectStock }) => {
   const movers = React.useMemo(() => marketMovers(stocks), [stocks]);
+  const [isMapOpen, setIsMapOpen] = React.useState(false);
   if (stocks.length === 0) return null;
   return (
     <section aria-labelledby="movers-title" className="mb-6 bg-white border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] font-mono text-xs text-ink">
@@ -85,6 +87,18 @@ export const MarketMovers: React.FC<{ stocks: StockData[]; onSelectStock: (stock
         <MoverList title="Plus fortes hausses" stocks={movers.gainers} empty="Aucun titre en hausse." value={(s) => formatVariation(s.variation)} detail={(s) => formatPrice(s.currentPrice)} valueClassName="text-emerald-800" onSelectStock={onSelectStock} />
         <MoverList title="Plus fortes baisses" stocks={movers.losers} empty="Aucun titre en baisse." value={(s) => formatVariation(s.variation)} detail={(s) => formatPrice(s.currentPrice)} valueClassName="text-rose-800" onSelectStock={onSelectStock} />
         <MoverList title="Meilleurs rendements" hint="dividendYield" stocks={movers.yields} empty="Aucun dividende connu." value={(s) => formatYield(s.dividendYield)} detail={(s) => `${formatPrice(s.latestDividend)} net (${s.latestDividendYear ?? "—"})`} valueClassName="text-ink" onSelectStock={onSelectStock} />
+      </div>
+      <div className="border-t-2 border-ink">
+        <button
+          type="button"
+          onClick={() => setIsMapOpen((open) => !open)}
+          aria-expanded={isMapOpen}
+          className="flex min-h-[44px] w-full items-center gap-2 px-3 sm:px-4 font-bold uppercase tracking-wider hover:bg-ink/5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+        >
+          <span aria-hidden="true">{isMapOpen ? "−" : "+"}</span>
+          Carte du marché
+        </button>
+        {isMapOpen && <MarketMap stocks={stocks} onSelectStock={onSelectStock} />}
       </div>
     </section>
   );

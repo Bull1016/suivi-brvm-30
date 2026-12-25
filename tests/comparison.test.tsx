@@ -180,7 +180,7 @@ describe("Comparator UI (FEAT-11)", () => {
 
     expect(rowOf("PER")).toEqual(["chargement…", "chargement…", "chargement…"]);
     await waitFor(() => expect(rowOf("PER")).toEqual(["12,35 x", "non significatif", "—"]));
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    expect(fetchMock.mock.calls.map(([url]) => url).filter((url) => !url.includes("view=history"))).toEqual([
       "/api/brvm30/fundamentals/SNTS",
       "/api/brvm30/fundamentals/ORAC",
       "/api/brvm30/fundamentals/SGBC",

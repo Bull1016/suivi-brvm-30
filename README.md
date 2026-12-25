@@ -13,14 +13,17 @@
 - Drapeau SVG du pays affiché devant le nom de chaque entreprise (🇸🇳, 🇨🇮, 🇧🇫, 🇧🇯, 🇹🇬, 🇲🇱, 🇳🇪).
 - **Barre de filtres compacte & Puces actives** : recherche textuelle, listes déroulantes (secteur, pays, plage de prix) et puces amovibles avec bouton « Réinitialiser tout ».
 - **Interface Mobile Responsive** : affichage en cartes d'actions sur mobile sans défilement horizontal forcé.
-- **Filtres partageables** : filtres et tri sont inscrits dans l'URL (`q`, `pays`, `secteur`, `dividende`, `min`, `max`, `tri`, `ordre`) ; le bouton retour rétablit la vue précédente.
+- **Filtres partageables** : filtres et tri sont inscrits dans l'URL (`q`, `pays`, `secteur`, `dividende`, `min`, `max`, `tri`, `ordre`, `perf`) ; le bouton retour rétablit la vue précédente.
 - **Mes titres** : l'étoile ajoute un titre aux favoris, gardés dans le navigateur seulement (`localStorage`) ; ils ne figurent pas dans l'URL.
 - **Indices** : BRVM 30, Composite et Prestige de la dernière séance, lus sur les pages Historiques de Sika Finance ; la variation est calculée entre deux clôtures. Seules les dernières valeurs sont conservées.
 - **La séance en bref** : trois plus fortes hausses, trois plus fortes baisses, trois meilleurs rendements, nombre de titres en hausse et en baisse (sur les 30 titres, quels que soient les filtres).
 - **Date de séance et état du marché** : la date n'est affichée que si les cours relevés correspondent à la dernière clôture du Composite. « Heures de séance » suit l'horaire normal (9 h à 15 h GMT, jours ouvrés, fêtes ivoiriennes à date calculable) ; les fêtes annoncées par avis et les séances écourtées ne sont pas prises en compte.
 - **Glossaire** : le bouton « ? » à côté d'un terme (PER, ROE, flottant, bêta…) affiche sa définition (`src/constants/glossary.ts`).
 - **Export CSV** : le bouton « CSV » de la barre de filtres exporte les titres affichés (filtrés et triés), au format Excel français (séparateur `;`, virgule décimale, UTF-8 avec BOM).
-- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, rendement, extrêmes, secteur, pays, dividende). La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
+- **Historique des cours** : la page `/action/<SYMB>` trace les clôtures (1M, 3M, 6M, YTD, 1A, 5A, tout), les volumes et les détachements, avec un tableau équivalent. Elle donne aussi les performances, le rendement dividendes nets réinvestis, la volatilité, la pire baisse et la part de séances sans échange. Une période que l'historique ne couvre pas est désactivée, jamais raccourcie ; un dividende de montant incertain rend le rendement total « non renseigné ».
+- **Performances** : colonne triable du tableau (1 semaine, 1 mois, année en cours, 1 an, 5 ans), reprise dans le tiroir et l'export CSV.
+- **Carte du marché** : surface selon la capitalisation, couleur selon la variation de la séance ou la performance d'une période.
+- **Comparateur** : depuis la fiche d'un titre ou sa page `/action/<SYMB>`, « Ajouter au comparateur » (3 titres au maximum) ; la barre du bas, présente sur les deux pages, ouvre la comparaison côte à côte dès 2 titres (cours, variation, PER, rendement, extrêmes, secteur, pays, dividende) et les cours en base 100 face au BRVM 30. La sélection est gardée pour l'onglet du navigateur (`sessionStorage`).
 - **Mode sombre** : suit le réglage du système ; le bouton de l'en-tête passe de Système à Clair puis Sombre, et le choix est gardé dans le navigateur.
 
 ### Analyseur de Dividendes
@@ -88,6 +91,7 @@ server.ts                            # Serveur Express de développement & produ
 |---|---|---|
 | `brvm:meta` | Composition (symbole, nom, pays, secteur), `compositionVersion`, `lastSync`, contrôle de la veille de composition | verrou global `brvm:syncing` |
 | `brvm:stock:<SYMB>` | Hash : `quote` (cours, haut, bas, variation, secteur, source, date), `dividends` (historique + date) et, pour l'analyse fondamentale, `market` (fiche Société, fourchette 1 an, volume moyen, bêta), `financials` (périodes, source de chaque champ, écarts Sika / saisie), `dividendEvents` (détachements), `qualitative` (profil validé) | `quote` : verrou global ; les autres champs : verrou du titre `brvm:lock:stock:<SYMB>` |
+| `brvm:history:<CODE>` | Clôtures quotidiennes d'un titre ou d'un indice (`BRVMC`, `BRVM30`, `BRVMPR`) : `[date, clôture, volume]`, 5 ans et 45 jours. Les performances qui en découlent sont dans `brvm:meta` | verrou du titre |
 | `brvm:corporate-actions` | Opérations sur titres (fractionnement, attribution gratuite : date, facteur, libellé) | verrou global |
 | `brvm:audit:<SYMB>` | Journal des saisies d'opérateur (liste, 500 entrées, la plus récente en tête) | — |
 | `brvm:qualitative-pending:<SYMB>` | Proposition IA de profil qualitatif en attente de validation, TTL 30 j | — |
@@ -229,6 +233,7 @@ En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId`
 | `npm run dev` | Serveur de développement (Express + Vite) |
 | `npm run lint` | Type-check TypeScript (`tsc --noEmit`) puis ESLint ; échoue sur toute erreur (les avertissements ne bloquent pas). Exécuté par la CI |
 | `npm run lint:eslint` | ESLint seul (TypeScript + règles des hooks React) |
+| `npm run history:backfill -- <options>` | Charge jusqu'à 5 ans de clôtures depuis Sika Finance dans Redis (`--all`, ou des symboles ; `--dry-run` n'écrit rien) ; environ 700 requêtes espacées de 1,5 s pour `--all` |
 | `npm run cache:purge -- <options>` | Purge des caches IA dans Redis (descriptions, analyses de BOC, liste des BOC) ; sans option, affiche l'usage |
 | `npm run check:sectors` | Diagnostic : compare les secteurs scrapés sur brvm.org à ceux de `data/brvm30-composition.json` (code de sortie 1 en cas d'écart) |
 | `npm test` | Suite de tests unitaires Vitest |
@@ -237,6 +242,14 @@ En cas d'erreur inattendue, l'API renvoie un message générique et un `errorId`
 | `npm run check:sectors` | Compare les secteurs codés à ceux publiés sur brvm.org (réseau requis) |
 
 ---
+
+### Historique des cours
+
+Chaque synchro ajoute la dernière séance close, une seule fois ; un cours relevé pendant la séance n'est pas enregistré. Le lot dividendes ajoute les 64 séances environ de la page Historiques de chaque titre. Les cinq ans complets demandent une exécution de `history:backfill` par un opérateur, avec les accès Upstash de l'environnement visé.
+
+Les clôtures de Sika sont déjà ajustées des fractionnements : les opérations sur titres (`brvm:corporate-actions`) ne leur sont jamais appliquées. Les jours fériés, où Sika recopie la séance précédente, sont retirés.
+
+**Droits** : Sika Finance ne publie pas de conditions de réutilisation (constat du 25/12/2026) et affiche « Tous droits réservés ». Obtenir son accord ou celui de la BRVM avant de republier un historique.
 
 ## Avertissement
 

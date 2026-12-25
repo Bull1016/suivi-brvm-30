@@ -1,5 +1,8 @@
 import {
   fetchBRVMSectors,
+  INDEX_CODES,
+  indexPoints,
+  type IndexSession,
   fetchMarketIndices,
   quotationSessionDate,
   mergeScrapedQuotes,
@@ -8,6 +11,7 @@ import {
   scrapeStockFundamentals,
   fetchSikaCompanyPresentation,
 } from "./scrape.js";
+import { cleanSessions, computePerformances, computeRisk } from "./history.js";
 import { buildFundamentalsImport } from "./fundamentals/import.js";
 import { analyzeFundamentals } from "./fundamentals/ratios.js";
 import { buildFundamentalSnapshot, normalizeSnapshots, type FundamentalSnapshot } from "./fundamentals/snapshot.js";
@@ -23,6 +27,8 @@ import {
   getDescription,
   getStockFundamentals,
   getDivCursor,
+  getPriceHistory,
+  recordPriceHistory,
   getSectorMap,
   getState,
   isSyncing,
@@ -54,6 +60,9 @@ import type {
   CorporateAction,
   DividendHistory,
   FundamentalsResponse,
+  MarketIndexCode,
+  Performances,
+  PriceHistoryResponse,
   PeriodKind,
   QualitativeProfile,
   SectorPeer,
@@ -116,6 +125,39 @@ export async function syncQuotations() {
   }
 }
 
+/** Time left to each history write for a busy lock: the quotations never wait long for them. */
+const HISTORY_LOCK_WAIT_MS = 2000;
+
+/**
+ * Records the closes of one session: the index sessions just downloaded, then the close of
+ * each stock. Returns the performances of the stocks recorded. A failure is logged and leaves
+ * a gap, filled when the dividend batch next reads the history page of the stock.
+ */
+async function recordSession(
+  stocks: StockData[],
+  sessionDate: string,
+  indexHistories: Partial<Record<MarketIndexCode, IndexSession[]>>
+): Promise<Record<string, Performances>> {
+  const calendar = new Set(cleanSessions(indexPoints(indexHistories.BRVMC ?? [])).map(([date]) => date));
+  const performances: Record<string, Performances> = {};
+  const guard = (code: string, write: () => Promise<void>) =>
+    withStockLock(code, write, { waitMs: HISTORY_LOCK_WAIT_MS }).catch((error) => console.warn(`History of ${code} not recorded:`, error));
+  await Promise.all([
+    ...INDEX_CODES.map((code) =>
+      guard(code, async () => {
+        await recordPriceHistory(code, cleanSessions(indexPoints(indexHistories[code] ?? []), calendar));
+      })
+    ),
+    ...stocks.map(({ symbol, currentPrice, source }) =>
+      guard(symbol, async () => {
+        if (currentPrice === null || source !== "scraped") return;
+        performances[symbol] = computePerformances(await recordPriceHistory(symbol, [[sessionDate, currentPrice, null]]));
+      })
+    ),
+  ]);
+  return performances;
+}
+
 /** Quotation synchronization body; runs while holding the state lock. */
 async function runQuotationSync() {
   const state = await getState();
@@ -137,7 +179,8 @@ async function runQuotationSync() {
   try {
     // Indices never block the quotations: a failure keeps the previous values, with their date.
     const marketPage: { html?: string } = {};
-    const [scraped, freshIndices] = await Promise.all([scrapeSikaQuotes(marketPage), fetchMarketIndices()]);
+    const indexHistories: Partial<Record<MarketIndexCode, IndexSession[]>> = {};
+    const [scraped, freshIndices] = await Promise.all([scrapeSikaQuotes(marketPage), fetchMarketIndices(indexHistories)]);
 
     let sectorMap;
     try {
@@ -163,7 +206,14 @@ async function runQuotationSync() {
 
     const indices = freshIndices.length > 0 ? freshIndices : (state.indices ?? []);
     const sessionDate = quotationSessionDate(marketPage.html, freshIndices);
-    await saveState({ ...state, stocks, lastSync, indices, sessionDate });
+    // Only confirmed closes are recorded, once per session: never a price read during trading.
+    let { performances, historyDate } = state;
+    if (sessionDate && sessionDate !== historyDate) {
+      performances = { ...performances, ...(await recordSession(stocks, sessionDate, indexHistories)) };
+      historyDate = sessionDate;
+    }
+    await saveState({ ...state, stocks, lastSync, indices, sessionDate, performances, historyDate });
+    const servedStocks = (await getState()).stocks;
 
     // Composition watch runs under the same lock but never blocks quotations:
     // a download, model or validation failure only extends the retry delay.
@@ -177,7 +227,7 @@ async function runQuotationSync() {
       body: {
         success: true,
         message: "Synchronisation des cotations terminée.",
-        stocks,
+        stocks: servedStocks,
         lastSync,
         isSyncing: false,
         brvm30Url: brvm30Url(),
@@ -310,6 +360,11 @@ async function saveDividendsAndFundamentals(
       await saveStockFundamentals(stock.symbol, update);
     } catch (error) {
       console.error(`Fundamentals import failed for ${stock.symbol}:`, error);
+    }
+    try {
+      await recordPriceHistory(stock.symbol, scraped.points ?? []);
+    } catch (error) {
+      console.error(`History import failed for ${stock.symbol}:`, error);
     }
     return true;
   });
@@ -579,6 +634,18 @@ export async function stockFundamentals(symbol: string) {
   }
   const [record, allActions] = await Promise.all([getStockFundamentals(stock.symbol), getCorporateActions()]);
   return { status: 200 as const, body: buildFundamentals(stock, record, allActions) };
+}
+
+/** Returns the daily closes of a stock or a followed index, with the risk profile (FEAT-06). */
+export async function priceHistory(symbol: string) {
+  const target = symbol.trim().toUpperCase();
+  const isIndex = (INDEX_CODES as readonly string[]).includes(target);
+  if (!isIndex && !(await getState()).stocks.some((s) => s.symbol === target)) return UNKNOWN_STOCK_RESPONSE;
+  const [points, composite] = await Promise.all([getPriceHistory(target), getPriceHistory("BRVMC")]);
+  const calendar = composite.map(([date]) => date);
+  const risk = computeRisk(points, calendar);
+  const body: PriceHistoryResponse = { success: true, symbol: target, points, risk };
+  return { status: 200 as const, body };
 }
 
 /** Builds the served fundamentals of one stock from its stored record (adjusted on read, D12). */

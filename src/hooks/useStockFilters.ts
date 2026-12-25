@@ -62,19 +62,20 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
   const [pricePreset, setPricePreset] = useState(() => presetForBounds(initial.minPrice, initial.maxPrice));
   const [sortField, setSortField] = useState<SortField>(initial.sortField);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initial.sortDirection);
+  const [performancePeriod, setPerformancePeriod] = useState(initial.performancePeriod);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
 
   useEffect(() => {
     const { search, pathname, hash } = window.location;
     const current = parseTableFilters(search);
-    const next = { searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection };
+    const next = { searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection, performancePeriod };
     if (serializeTableFilters(next) === serializeTableFilters(current)) return;
     const url = `${pathname}${serializeTableFilters(next, search)}${hash}`;
     // Typing a search refines the same view: one history entry per letter would break "back".
     const onlySearchChanged = serializeTableFilters({ ...next, searchTerm: "" }) === serializeTableFilters({ ...current, searchTerm: "" });
     if (onlySearchChanged) window.history.replaceState(window.history.state, "", url);
     else window.history.pushState(null, "", url);
-  }, [searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection]);
+  }, [searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection, performancePeriod]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -88,6 +89,7 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
       setPricePreset(presetForBounds(filters.minPrice, filters.maxPrice));
       setSortField(filters.sortField);
       setSortDirection(filters.sortDirection);
+      setPerformancePeriod(filters.performancePeriod);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -119,8 +121,9 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
       stocks.map((s) => ({
         ...s,
         sector: s.sector || DEFAULT_SYMBOL_SECTOR_FALLBACK[s.symbol] || "Non classé",
+        performance: s.performances?.[performancePeriod] ?? null,
       })),
-    [stocks]
+    [stocks, performancePeriod]
   );
 
   // Summary stats for the bento cards
@@ -205,6 +208,8 @@ export function useStockFilters(stocks: StockData[], favorites: readonly string[
     applyPricePreset,
     favoritesOnly,
     setFavoritesOnly,
+    performancePeriod,
+    setPerformancePeriod,
     sortField,
     sortDirection,
     handleSort,

@@ -10,6 +10,7 @@ import {
   REPOSITORY_COMPOSITION_VERSION,
   SYMBOL_ALIASES,
 } from "./constants.js";
+import { computePerformances, mergeHistory } from "./history.js";
 import { normalizeCountryCode, processStockDividends } from "./process.js";
 import type {
   AuditEntry,
@@ -21,6 +22,7 @@ import type {
   CorporateAction,
   DividendHistory,
   PendingComposition,
+  PricePoint,
   QualitativeProfile,
   StockData,
   StockFundamentalsRecord,
@@ -37,6 +39,8 @@ const KEY_STOCK_LOCK_PREFIX = "brvm:lock:stock:";
 const KEY_SYNCING = "brvm:syncing";
 const KEY_SECTORS = "brvm:sectors";
 const KEY_DIV_CURSOR = "brvm:div-cursor";
+/** Prefix of the daily closes, one key per stock or index (FEAT-06): never read with the list. */
+const KEY_HISTORY_PREFIX = "brvm:history:";
 /** Corporate actions of every stock (D12), written from /admin. */
 const KEY_CORPORATE_ACTIONS = "brvm:corporate-actions";
 /** Prefix of the per-stock admin journals (D18), Redis lists, newest first. */
@@ -113,6 +117,8 @@ const COMPOSITION_CONTROL_FIELDS = [
   "pendingComposition",
   "indices",
   "sessionDate",
+  "performances",
+  "historyDate",
 ] as const satisfies readonly (keyof BrvmState)[];
 
 
@@ -467,7 +473,9 @@ function assembleState(meta: StoredMeta, records: Map<string, StockRecord>): Brv
   const stocks = meta.composition.map((entry) => {
     const record = records.get(entry.symbol);
     const quote = record?.quote;
-    return processStockDividends(
+    const shares = record?.market?.sharesOutstanding ?? null;
+    const price = quote?.currentPrice ?? null;
+    const stock = processStockDividends(
       {
         name: entry.name,
         symbol: entry.symbol,
@@ -485,6 +493,11 @@ function assembleState(meta: StoredMeta, records: Map<string, StockRecord>): Brv
       // Empty map: keep the stored sector instead of re-deriving it from the defaults.
       {}
     );
+    return {
+      ...stock,
+      marketCap: price !== null && shares !== null ? Math.round((price * shares) / 1_000_000) : null,
+      performances: meta.performances?.[entry.symbol],
+    };
   });
   return { ...controlFromMeta(meta), stocks };
 }
@@ -663,6 +676,43 @@ export async function saveStockFundamentals(
   if (Object.keys(record).length > 0) await writeRecordFields([{ symbol, record }]);
   await appendAuditEntries(symbol, audit);
   return true;
+}
+
+const memoryHistories = new Map<string, PricePoint[]>();
+
+/** Returns the stored daily closes of a stock or an index, oldest first ([] when none). */
+export async function getPriceHistory(code: string): Promise<PricePoint[]> {
+  const redis = getRedis();
+  if (redis) return (await redis.get<PricePoint[]>(`${KEY_HISTORY_PREFIX}${code}`)) ?? [];
+  return structuredClone(memoryHistories.get(code) ?? []);
+}
+
+/**
+ * Merges sessions into the history of a stock or an index and returns the result. Must run
+ * inside withStockLock for that code (an index code is locked the same way).
+ */
+export async function recordPriceHistory(code: string, sessions: readonly PricePoint[]): Promise<PricePoint[]> {
+  if (!stockLockContext.getStore()?.has(code)) {
+    throw new Error(`recordPriceHistory must be called inside withStockLock("${code}").`);
+  }
+  const merged = mergeHistory(await getPriceHistory(code), sessions);
+  if (sessions.length === 0) return merged;
+  const redis = getRedis();
+  if (redis) await redis.set(`${KEY_HISTORY_PREFIX}${code}`, merged);
+  else memoryHistories.set(code, structuredClone(merged));
+  return merged;
+}
+
+/** Recomputes the served performances from the stored histories (after a backfill). */
+export async function refreshPerformances(): Promise<void> {
+  await getState();
+  await withStateLock("maintenance", async () => {
+    const state = await getState();
+    const entries = await Promise.all(
+      state.stocks.map(async ({ symbol }) => [symbol, computePerformances(await getPriceHistory(symbol))] as const)
+    );
+    await saveState({ ...state, performances: Object.fromEntries(entries) });
+  });
 }
 
 let memoryCorporateActions: CorporateAction[] = [];

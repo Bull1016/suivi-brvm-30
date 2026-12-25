@@ -2,7 +2,8 @@ import React from "react";
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Info } from "lucide-react";
 import type { StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG } from "../constants/brvmData";
-import { formatPrice, formatVariation, formatYield } from "../utils/formatters";
+import { formatPrice, formatPercent, formatVariation, formatYield } from "../utils/formatters";
+import { TABLE_PERIODS, type TablePeriod } from "../utils/performance";
 import { CountryFlag } from "./CountryFlag";
 import { FavoriteButton } from "./FavoriteButton";
 
@@ -11,6 +12,8 @@ interface StocksTableProps {
   selectedStock: StockData | null;
   onSelectStock: (stock: StockData) => void;
   favorites: readonly string[];
+  /** Period of the performance column. */
+  performancePeriod: TablePeriod;
   onToggleFavorite: (symbol: string) => void;
   /** Text shown when no stock is listed. */
   emptyMessage?: string;
@@ -29,6 +32,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
   selectedStock,
   onSelectStock,
   favorites,
+  performancePeriod,
   onToggleFavorite,
   emptyMessage = NO_MATCH_MESSAGE,
   sortField,
@@ -37,6 +41,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
   error,
   isLoading = false
 }) => {
+  const periodLabel = TABLE_PERIODS.find((p) => p.id === performancePeriod)!.short;
   const renderSortableHeader = (
     field: keyof StockData,
     label: string,
@@ -202,7 +207,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
           from xl up the table fits, so nothing clips it and it sticks to the window; below xl the
           table scrolls inside its own box (horizontal scroll kept) and the header sticks there. */}
       <div className="hidden sm:block overflow-auto max-h-[75vh] xl:max-h-none xl:overflow-visible">
-        <table className="w-full text-left border-collapse min-w-[1100px]">
+        <table className="w-full text-left border-collapse min-w-[1180px]">
           <thead className="sticky top-0 z-10">
             <tr className="bg-ink text-paper text-xs font-bold uppercase tracking-wider border-b-2 border-ink font-mono">
               {renderSortableHeader("symbol", "Symbole", "w-28")}
@@ -210,6 +215,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
               {renderSortableHeader("sector", "Secteur BRVM")}
               {renderSortableHeader("currentPrice", "Prix (FCFA)", "w-32", "justify-end")}
               {renderSortableHeader("variation", "Variation", "w-28", "justify-end")}
+              {renderSortableHeader("performance", `Perf. ${periodLabel}`, "w-28", "justify-end")}
               {renderSortableHeader("dividendYield", "Rendement", "w-28", "justify-end")}
               {renderSortableHeader("streak", "Dividende (D)", "w-36", "justify-center")}
               <th className="w-28 px-4 text-center">Détails</th>
@@ -224,6 +230,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-32 rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-24 ml-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-20 ml-auto rounded-none" /></td>
+                  <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-16 ml-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-16 ml-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-24 mx-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-16 mx-auto rounded-none" /></td>
@@ -333,6 +340,17 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                       )}
                     </td>
 
+                    {/* Price performance over the chosen period */}
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold whitespace-nowrap">
+                      {stock.performance == null ? (
+                        <span title="Historique trop court">—</span>
+                      ) : (
+                        <span className={stock.performance > 0 ? "text-emerald-800" : stock.performance < 0 ? "text-rose-800" : ""}>
+                          {formatPercent(stock.performance)}
+                        </span>
+                      )}
+                    </td>
+
                     {/* Net dividend yield, with the year of the dividend */}
                     <td className="py-3 px-4 text-right font-mono tabular-nums">
                       <span className="font-bold">{formatYield(stock.dividendYield)}</span>
@@ -394,7 +412,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
             ) : (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={9}
                   className="py-12 text-center text-ink/70 font-bold uppercase tracking-wider font-sans text-xs"
                 >
                   {emptyMessage}
