@@ -37,6 +37,8 @@ function renderDrawer(description: string | null, sources: BulletinSource[], ext
       isCompared={false}
       isComparisonFull={false}
       onToggleCompare={() => undefined}
+      isFavorite={false}
+      onToggleFavorite={vi.fn()}
       {...extra}
     />
   );

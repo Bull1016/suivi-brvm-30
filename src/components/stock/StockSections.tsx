@@ -11,6 +11,7 @@ import type {
 import { gridFieldGroups, type FieldUnit } from "@/lib/brvm/fundamentals/grids";
 import { readPeriodField } from "@/lib/brvm/fundamentals/manual";
 import { formatNumber, formatWithUnit, NOT_PROVIDED, type Provenance } from "../../utils/fundamentalsFormat";
+import { GlossaryHint } from "../GlossaryHint";
 import { ProvenanceTag } from "./Provenance";
 import { CompareButton, type ComparedMetric } from "./SectorComparator";
 
@@ -51,26 +52,30 @@ export function fieldLabel(grid: string, path: string): string {
 /** Section "Bourse" (§2); `onCompare` adds the beta comparator button. */
 export const MarketSection: React.FC<{ data: FundamentalsResponse; onCompare?: OnCompare }> = ({ data, onCompare }) => {
   const m = data.market;
-  const rows: { label: string; value: string; source: Provenance | null; compare?: ComparedMetric }[] = [
+  const rows: { label: string; value: string; source: Provenance | null; compare?: ComparedMetric; hint?: string }[] = [
     { label: "Dernier cours", value: formatWithUnit(data.currentPrice, "FCFA"), source: data.currentPrice === null ? null : "sika" },
-    { label: "Capitalisation boursière", value: formatWithUnit(data.marketCap, "MFCFA"), source: data.marketCap === null ? null : "computed" },
+    { label: "Capitalisation boursière", value: formatWithUnit(data.marketCap, "MFCFA"), source: data.marketCap === null ? null : "computed", hint: "marketCap" },
     { label: "Nombre de titres", value: formatWithUnit(m?.sharesOutstanding, "titres"), source: m?.sharesOutstanding != null ? "sika" : null },
-    { label: "Flottant", value: formatWithUnit(m?.floatPct, "%"), source: m?.floatPct != null ? "sika" : null },
+    { label: "Flottant", value: formatWithUnit(m?.floatPct, "%"), source: m?.floatPct != null ? "sika" : null, hint: "float" },
     { label: "Plus haut sur 1 an", value: formatWithUnit(m?.high52w, "FCFA"), source: m?.high52w != null ? "sika" : null },
     { label: "Plus bas sur 1 an", value: formatWithUnit(m?.low52w, "FCFA"), source: m?.low52w != null ? "sika" : null },
     {
       label: m?.avgVolume != null ? `Volume moyen (${m.avgVolumeSessions} séances)` : "Volume moyen",
       value: m?.avgVolume != null ? `${formatNumber(m.avgVolume, 0)} titres / séance` : NOT_PROVIDED,
       source: m?.avgVolume != null ? "sika" : null,
+      hint: "avgVolume",
     },
-    { label: "Bêta 1 an", value: m?.beta1y != null ? formatNumber(m.beta1y) : NOT_PROVIDED, source: m?.beta1y != null ? "sika" : null, compare: "beta" },
+    { label: "Bêta 1 an", value: m?.beta1y != null ? formatNumber(m.beta1y) : NOT_PROVIDED, source: m?.beta1y != null ? "sika" : null, compare: "beta", hint: "beta" },
   ];
   return (
     <Section id="bourse" title="Bourse">
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
         {rows.map((row) => (
           <div key={row.label} className="flex justify-between gap-2 border-b border-ink/10 py-1">
-            <dt className="text-ink/80">{row.label}</dt>
+            <dt className="text-ink/80">
+              {row.label}
+              {row.hint && <GlossaryHint id={row.hint} />}
+            </dt>
             <dd className={`font-bold text-right ${row.value === NOT_PROVIDED ? "text-ink/60 font-normal italic" : ""}`}>
               {row.value}
               <ProvenanceTag source={row.source} />
@@ -236,6 +241,7 @@ export const RatiosSection: React.FC<{ data: FundamentalsResponse; onCompare?: O
                   <tr key={r.id} className="border-t border-ink/10">
                     <th scope="row" className={`${TD} font-normal`}>
                       {r.label}
+                      <GlossaryHint id={r.id} />
                     </th>
                     <td className={`${TD} text-right`}>
                       <RatioCell ratio={r} grid={data.grid} />
@@ -304,7 +310,10 @@ export const DividendsSection: React.FC<{ data: FundamentalsResponse }> = ({ dat
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
           {[yieldRatio, payout].filter((r): r is RatioValue => r !== undefined).map((r) => (
             <div key={r.id} className="flex justify-between gap-2 border-b border-ink/10 py-1">
-              <dt className="text-ink/80">{r.label}</dt>
+              <dt className="text-ink/80">
+                {r.label}
+                <GlossaryHint id={r.id} />
+              </dt>
               <dd className="font-bold text-right">
                 <RatioCell ratio={r} grid={data.grid} />
               </dd>
@@ -317,7 +326,7 @@ export const DividendsSection: React.FC<{ data: FundamentalsResponse }> = ({ dat
       ) : (
         <div className="overflow-x-auto">
           <table className={TABLE}>
-            <caption className="text-left font-bold uppercase pb-1">Détachements (page Événements Sika)</caption>
+            <caption className="text-left font-bold uppercase pb-1">Détachements (page Événements Sika)<GlossaryHint id="detachment" /></caption>
             <thead>
               <tr className="bg-ink text-paper">
                 <th scope="col" className={TH}>

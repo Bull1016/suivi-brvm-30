@@ -105,6 +105,8 @@ describe("Comparator UI (FEAT-11)", () => {
       onSyncDividends: () => undefined,
       lastYear: 2025,
       onToggleCompare,
+      isFavorite: false,
+      onToggleFavorite: vi.fn(),
     };
     const { getByRole, getByText, rerender } = render(<StockDetailDrawer {...props} isCompared={false} isComparisonFull={false} />);
     fireEvent.click(getByRole("button", { name: "Ajouter au comparateur" }));

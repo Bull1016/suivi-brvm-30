@@ -2,13 +2,18 @@ import React from "react";
 import { ChevronUp, ChevronDown, ChevronsUpDown, ExternalLink, Info } from "lucide-react";
 import type { StockData } from "@/lib/brvm/types";
 import { SECTOR_CONFIG } from "../constants/brvmData";
-import { formatPrice, formatVariation } from "../utils/formatters";
+import { formatPrice, formatVariation, formatYield } from "../utils/formatters";
 import { CountryFlag } from "./CountryFlag";
+import { FavoriteButton } from "./FavoriteButton";
 
 interface StocksTableProps {
   stocks: StockData[];
   selectedStock: StockData | null;
   onSelectStock: (stock: StockData) => void;
+  favorites: readonly string[];
+  onToggleFavorite: (symbol: string) => void;
+  /** Text shown when no stock is listed. */
+  emptyMessage?: string;
   sortField: keyof StockData | "";
   sortDirection: "asc" | "desc";
   onSort: (field: keyof StockData) => void;
@@ -16,10 +21,16 @@ interface StocksTableProps {
   isLoading?: boolean;
 }
 
+/** Default text of an empty table. */
+const NO_MATCH_MESSAGE = "Aucun résultat ne correspond à vos filtres.";
+
 export const StocksTable: React.FC<StocksTableProps> = ({
   stocks,
   selectedStock,
   onSelectStock,
+  favorites,
+  onToggleFavorite,
+  emptyMessage = NO_MATCH_MESSAGE,
   sortField,
   sortDirection,
   onSort,
@@ -87,8 +98,10 @@ export const StocksTable: React.FC<StocksTableProps> = ({
             const isPending = stock.source === "pending";
 
             return (
+              // The star is a sibling of the card, not nested in it: a button cannot hold a button.
+              <div key={stock.symbol} className={`flex items-center ${isSelected ? "bg-ink/10" : "bg-white"}`}>
+              <FavoriteButton symbol={stock.symbol} isFavorite={favorites.includes(stock.symbol)} onToggle={onToggleFavorite} />
               <div
-                key={stock.symbol}
                 role="button"
                 tabIndex={0}
                 aria-label={`Voir les détails de ${stock.name} (${stock.symbol})`}
@@ -99,8 +112,8 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                     onSelectStock(stock);
                   }
                 }}
-                className={`p-3 cursor-pointer hover:bg-ink/5 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 min-h-[48px] ${
-                  isSelected ? "bg-ink/10 font-bold" : "bg-white"
+                className={`min-w-0 flex-1 py-3 pr-3 cursor-pointer hover:bg-ink/5 transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 min-h-[48px] ${
+                  isSelected ? "font-bold" : ""
                 }`}
               >
                 {/* Ligne 1 : Nom/symbole à gauche, Prix + variation à droite */}
@@ -149,6 +162,11 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                     {stock.sector}
                   </span>
                   <div className="flex items-center space-x-1.5 shrink-0">
+                    {stock.dividendYield != null && (
+                      <span className="text-ink font-bold" title="Rendement net du dernier dividende">
+                        Rdt {formatYield(stock.dividendYield)}
+                      </span>
+                    )}
                     {isPending ? (
                       <span className="text-[10px] bg-sky-100 text-sky-900 border border-sky-600/60 px-1 py-0.2 font-bold uppercase">
                         En attente
@@ -170,27 +188,29 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                   </div>
                 </div>
               </div>
+              </div>
             );
           })
         ) : (
           <div className="p-8 text-center text-xs font-bold font-mono text-ink/60">
-            Aucun résultat ne correspond à vos filtres.
+            {emptyMessage}
           </div>
         )}
       </div>
 
       {/* Desktop Table View (screens ≥ 640px). The header row stays visible while scrolling:
-          from lg up the table fits, so nothing clips it and it sticks to the window; below lg the
+          from xl up the table fits, so nothing clips it and it sticks to the window; below xl the
           table scrolls inside its own box (horizontal scroll kept) and the header sticks there. */}
-      <div className="hidden sm:block overflow-auto max-h-[75vh] lg:max-h-none lg:overflow-visible">
-        <table className="w-full text-left border-collapse min-w-[780px]">
+      <div className="hidden sm:block overflow-auto max-h-[75vh] xl:max-h-none xl:overflow-visible">
+        <table className="w-full text-left border-collapse min-w-[1100px]">
           <thead className="sticky top-0 z-10">
             <tr className="bg-ink text-paper text-xs font-bold uppercase tracking-wider border-b-2 border-ink font-mono">
               {renderSortableHeader("symbol", "Symbole", "w-28")}
-              {renderSortableHeader("name", "Entreprise")}
+              {renderSortableHeader("name", "Entreprise", "w-full")}
               {renderSortableHeader("sector", "Secteur BRVM")}
               {renderSortableHeader("currentPrice", "Prix (FCFA)", "w-32", "justify-end")}
               {renderSortableHeader("variation", "Variation", "w-28", "justify-end")}
+              {renderSortableHeader("dividendYield", "Rendement", "w-28", "justify-end")}
               {renderSortableHeader("streak", "Dividende (D)", "w-36", "justify-center")}
               <th className="w-28 px-4 text-center">Détails</th>
             </tr>
@@ -204,6 +224,7 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-32 rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-24 ml-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-20 ml-auto rounded-none" /></td>
+                  <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-16 ml-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-24 mx-auto rounded-none" /></td>
                   <td className="py-3 px-4"><div className="h-6 bg-ink/10 w-16 mx-auto rounded-none" /></td>
                 </tr>
@@ -232,8 +253,9 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                     }}
                   >
                     {/* Symbol Column */}
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                    <td className="py-3 pl-1 pr-4 font-mono font-bold text-slate-900">
                       <div className="flex items-center space-x-1.5">
+                        <FavoriteButton symbol={stock.symbol} isFavorite={favorites.includes(stock.symbol)} onToggle={onToggleFavorite} />
                         <span className="bg-ink/5 text-ink px-2 py-1 border border-ink/20 rounded-none text-xs font-bold">
                           {stock.symbol}
                         </span>
@@ -250,10 +272,10 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                     </td>
 
                     {/* Company Name Column */}
-                    <td className="py-3 px-4">
+                    <td className="max-w-0 py-3 px-4">
                       <div className="flex items-center space-x-2.5">
                         <CountryFlag code={stock.country} />
-                        <span className="text-ink font-bold text-sm leading-tight font-sans truncate max-w-xs">
+                        <span className="text-ink font-bold text-sm leading-tight font-sans truncate">
                           {stock.name}
                         </span>
                       </div>
@@ -311,6 +333,14 @@ export const StocksTable: React.FC<StocksTableProps> = ({
                       )}
                     </td>
 
+                    {/* Net dividend yield, with the year of the dividend */}
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">
+                      <span className="font-bold">{formatYield(stock.dividendYield)}</span>
+                      {stock.dividendYield != null && (
+                        <span className="block text-[10px] text-ink/70">div. {stock.latestDividendYear}</span>
+                      )}
+                    </td>
+
                     {/* Dividends Badge Score Column */}
                     <td className="py-3 px-4 text-center">
                       {stock.dividendStatus === "en_attente" ? (
@@ -364,10 +394,10 @@ export const StocksTable: React.FC<StocksTableProps> = ({
             ) : (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="py-12 text-center text-ink/70 font-bold uppercase tracking-wider font-sans text-xs"
                 >
-                  Aucun résultat ne correspond à vos filtres.
+                  {emptyMessage}
                 </td>
               </tr>
             )}

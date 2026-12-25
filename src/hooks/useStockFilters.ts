@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StockData } from "@/lib/brvm/types";
 import { DEFAULT_SYMBOL_SECTOR_FALLBACK } from "../constants/brvmData";
+import { parseTableFilters, serializeTableFilters } from "../utils/filterUrl";
 
 export type DividendFilter = "ALL" | "ELIGIBLE" | "INELIGIBLE";
 export type SortField = keyof StockData | "";
@@ -9,6 +10,9 @@ export type SortDirection = "asc" | "desc";
 /** Minimum streak of a "regular payer" (dividend paid at least 3 years in a row). */
 export const REGULAR_PAYER_STREAK = 3;
 
+/** Stable default, so that the memoized lists do not change on every render. */
+const NO_FAVORITES: readonly string[] = [];
+
 /** Price bounds of each preset of the filter toolbar. */
 const PRICE_PRESETS: Record<string, { min: string; max: string }> = {
   ALL: { min: "", max: "" },
@@ -16,6 +20,11 @@ const PRICE_PRESETS: Record<string, { min: string; max: string }> = {
   "2500_10000": { min: "2500", max: "10000" },
   OVER_10000: { min: "10001", max: "" },
 };
+
+/** Preset matching two price bounds, "CUSTOM" for any other pair. */
+function presetForBounds(min: string, max: string): string {
+  return Object.keys(PRICE_PRESETS).find((key) => PRICE_PRESETS[key].min === min && PRICE_PRESETS[key].max === max) ?? "CUSTOM";
+}
 
 /**
  * Compares two stocks on one field. Unknown values (null, e.g. a pending stock's price)
@@ -37,17 +46,52 @@ export function compareStocks(a: StockData, b: StockData, field: keyof StockData
   return 0;
 }
 
-/** Search, sector, country, dividend and price filters of the stocks table, and its sort. */
-export function useStockFilters(stocks: StockData[]) {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedCountry, setSelectedCountry] = useState("ALL");
-  const [dividendFilter, setDividendFilter] = useState<DividendFilter>("ALL");
-  const [selectedSector, setSelectedSector] = useState("ALL");
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [pricePreset, setPricePreset] = useState("ALL");
-  const [sortField, setSortField] = useState<SortField>("variation");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+/**
+ * Search, sector, country, dividend, price and favorites filters of the stocks table, and its
+ * sort. Filters and sort are mirrored in the URL (FEAT-04), so a view can be shared and the
+ * back button returns to the previous one. Favorites are personal: they stay out of the URL.
+ */
+export function useStockFilters(stocks: StockData[], favorites: readonly string[] = NO_FAVORITES) {
+  const [initial] = useState(() => parseTableFilters(window.location.search));
+  const [searchTerm, setSearchTerm] = useState(initial.searchTerm);
+  const [selectedCountry, setSelectedCountry] = useState(initial.selectedCountry);
+  const [dividendFilter, setDividendFilter] = useState<DividendFilter>(initial.dividendFilter);
+  const [selectedSector, setSelectedSector] = useState(initial.selectedSector);
+  const [minPrice, setMinPrice] = useState(initial.minPrice);
+  const [maxPrice, setMaxPrice] = useState(initial.maxPrice);
+  const [pricePreset, setPricePreset] = useState(() => presetForBounds(initial.minPrice, initial.maxPrice));
+  const [sortField, setSortField] = useState<SortField>(initial.sortField);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(initial.sortDirection);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+
+  useEffect(() => {
+    const { search, pathname, hash } = window.location;
+    const current = parseTableFilters(search);
+    const next = { searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection };
+    if (serializeTableFilters(next) === serializeTableFilters(current)) return;
+    const url = `${pathname}${serializeTableFilters(next, search)}${hash}`;
+    // Typing a search refines the same view: one history entry per letter would break "back".
+    const onlySearchChanged = serializeTableFilters({ ...next, searchTerm: "" }) === serializeTableFilters({ ...current, searchTerm: "" });
+    if (onlySearchChanged) window.history.replaceState(window.history.state, "", url);
+    else window.history.pushState(null, "", url);
+  }, [searchTerm, selectedCountry, selectedSector, dividendFilter, minPrice, maxPrice, sortField, sortDirection]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const filters = parseTableFilters(window.location.search);
+      setSearchTerm(filters.searchTerm);
+      setSelectedCountry(filters.selectedCountry);
+      setSelectedSector(filters.selectedSector);
+      setDividendFilter(filters.dividendFilter);
+      setMinPrice(filters.minPrice);
+      setMaxPrice(filters.maxPrice);
+      setPricePreset(presetForBounds(filters.minPrice, filters.maxPrice));
+      setSortField(filters.sortField);
+      setSortDirection(filters.sortDirection);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const applyPricePreset = useCallback((preset: string) => {
     setPricePreset(preset);
@@ -81,17 +125,13 @@ export function useStockFilters(stocks: StockData[]) {
 
   // Summary stats for the bento cards
   const stats = useMemo(() => {
-    // Average over quoted stocks only: a pending stock has no variation (null), not 0 %.
-    // null when no stock is quoted, so "no data" is never shown as a measured 0 %.
-    const variations = processedStocks.map((s) => s.variation).filter((v): v is number => v !== null);
-    const averageVariation = variations.length ? variations.reduce((sum, v) => sum + v, 0) / variations.length : null;
     const dividendEligibleCount = processedStocks.filter((s) => s.streak >= REGULAR_PAYER_STREAK).length;
-    return { count: processedStocks.length, averageVariation, dividendEligibleCount };
+    return { count: processedStocks.length, dividendEligibleCount };
   }, [processedStocks]);
 
-  // Filters other than sector and country (search, dividend, price range)
+  // Filters other than sector and country (favorites, search, dividend, price range)
   const baseFilteredStocks = useMemo(() => {
-    let result = processedStocks;
+    let result = favoritesOnly ? processedStocks.filter((s) => favorites.includes(s.symbol)) : processedStocks;
 
     if (searchTerm.trim() !== "") {
       const lowerSearch = searchTerm.toLowerCase();
@@ -118,7 +158,7 @@ export function useStockFilters(stocks: StockData[]) {
     }
 
     return result;
-  }, [processedStocks, searchTerm, dividendFilter, minPrice, maxPrice]);
+  }, [processedStocks, favoritesOnly, favorites, searchTerm, dividendFilter, minPrice, maxPrice]);
 
   // Stocks used for the sector badge counts (respects the selected country)
   const stocksForSectorCounts = useMemo(() => {
@@ -163,6 +203,8 @@ export function useStockFilters(stocks: StockData[]) {
     pricePreset,
     setPricePreset,
     applyPricePreset,
+    favoritesOnly,
+    setFavoritesOnly,
     sortField,
     sortDirection,
     handleSort,

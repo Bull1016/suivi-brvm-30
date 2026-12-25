@@ -17,6 +17,7 @@ const COLUMNS: { header: string; value: (stock: StockData) => string | number | 
   { header: "Plus bas (FCFA)", value: (s) => s.low },
   { header: "Variation (%)", value: (s) => s.variation },
   { header: "Dernier dividende (FCFA)", value: (s) => s.latestDividend },
+  { header: "Rendement net (%)", value: (s) => (s.dividendYield != null ? Math.round(s.dividendYield * 100) / 100 : null) },
   { header: "Statut dividende", value: (s) => (s.dividendStatus ? DIVIDEND_STATUS_LABELS[s.dividendStatus] : "") },
   { header: "Série (années)", value: (s) => s.streak },
   { header: "Dernière mise à jour", value: (s) => s.lastUpdated },

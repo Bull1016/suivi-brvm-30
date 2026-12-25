@@ -14,14 +14,14 @@ afterEach(cleanup);
 it("keeps desktop row semantics and separates row, link and Details actions", () => {
   const onSelectStock = vi.fn();
   const { getByRole } = render(
-    <StocksTable stocks={[stock]} selectedStock={null} onSelectStock={onSelectStock}
+    <StocksTable stocks={[stock]} selectedStock={null} favorites={[]} onToggleFavorite={vi.fn()} onSelectStock={onSelectStock}
       sortField="" sortDirection="asc" onSort={vi.fn()} error={null} />
   );
   const table = within(getByRole("table"));
   const row = table.getAllByRole("row")[1];
   expect(row.hasAttribute("role")).toBe(false);
   expect(row.tabIndex).toBe(-1);
-  expect(within(row).getAllByRole("cell")).toHaveLength(7);
+  expect(within(row).getAllByRole("cell")).toHaveLength(8);
 
   fireEvent.click(within(row).getByText(stock.name));
   expect(onSelectStock).toHaveBeenCalledExactlyOnceWith(stock);
@@ -46,7 +46,7 @@ it("keeps desktop row semantics and separates row, link and Details actions", ()
 
 it("keeps the header row visible while scrolling down the table (Tonen comment)", () => {
   const { getByRole } = render(
-    <StocksTable stocks={[stock]} selectedStock={null} onSelectStock={vi.fn()}
+    <StocksTable stocks={[stock]} selectedStock={null} favorites={[]} onToggleFavorite={vi.fn()} onSelectStock={vi.fn()}
       sortField="" sortDirection="asc" onSort={vi.fn()} error={null} />
   );
   const thead = getByRole("table").querySelector("thead")!;
@@ -55,5 +55,5 @@ it("keeps the header row visible while scrolling down the table (Tonen comment)"
   for (let el = thead.parentElement; el; el = el.parentElement) {
     expect(el.className).not.toMatch(/(^|\s)overflow-(hidden|x-auto)(\s|$)/);
   }
-  expect(getByRole("table").parentElement!.className).toContain("lg:overflow-visible");
+  expect(getByRole("table").parentElement!.className).toContain("xl:overflow-visible");
 });

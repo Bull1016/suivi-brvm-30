@@ -11,6 +11,7 @@ import { useCompanyDescription } from "./hooks/useCompanyDescription";
 import { useBulletins } from "./hooks/useBulletins";
 import { downloadStocksCsv } from "./utils/csv";
 import { useComparison } from "./hooks/useComparison";
+import { useFavorites } from "./hooks/useFavorites";
 import { ComparisonBar } from "./components/ComparisonBar";
 import { ComparisonPanel } from "./components/ComparisonPanel";
 
@@ -20,6 +21,7 @@ import { CompositionUpdateBanner } from "./components/CompositionUpdateBanner";
 import { Header } from "./components/Header";
 import { NavigationTabs, TabType } from "./components/NavigationTabs";
 import { BentoMetrics } from "./components/BentoMetrics";
+import { MarketMovers } from "./components/MarketMovers";
 import { StockFilters } from "./components/StockFilters";
 import { StocksTable } from "./components/StocksTable";
 import { DividendLegend } from "./components/DividendLegend";
@@ -49,12 +51,15 @@ export default function App() {
     brvm30Url,
     compositionVersion,
     compositionUpdate,
+    indices,
+    sessionDate,
     error,
     dividendUpdates,
     triggerSync,
     syncStockDividends,
   } = useStocks(showStatus);
-  const filters = useStockFilters(stocks);
+  const { favorites, toggleFavorite } = useFavorites();
+  const filters = useStockFilters(stocks, favorites);
   const {
     bulletins,
     isLoadingBulletins,
@@ -113,6 +118,7 @@ export default function App() {
           brvm30Url={brvm30Url}
           isSyncing={isSyncing}
           lastSync={lastSync}
+          sessionDate={sessionDate}
           onTriggerSync={triggerSync}
         />
 
@@ -133,7 +139,10 @@ export default function App() {
           hidden={activeTab !== "STOCKS"}
         >
             {/* KPI bento cards */}
-            <BentoMetrics stats={filters.stats} brvm30Url={brvm30Url} compositionVersion={compositionVersion} />
+            <BentoMetrics stats={filters.stats} indices={indices} brvm30Url={brvm30Url} compositionVersion={compositionVersion} />
+
+            {/* Rises, falls and best yields of the session */}
+            <MarketMovers stocks={filters.processedStocks} onSelectStock={selectStock} />
 
             {/* Search + filters toolbar */}
             <StockFilters
@@ -154,6 +163,9 @@ export default function App() {
               stocksFilteredByOthers={filters.stocksForSectorCounts}
               stocksForCountryCounts={filters.stocksForCountryCounts}
               applyPricePreset={filters.applyPricePreset}
+              favoritesOnly={filters.favoritesOnly}
+              setFavoritesOnly={filters.setFavoritesOnly}
+              favoriteCount={favorites.length}
               exportCount={filters.filteredAndSortedStocks.length}
               onExportCsv={() => downloadStocksCsv(filters.filteredAndSortedStocks)}
             />
@@ -163,6 +175,13 @@ export default function App() {
               stocks={filters.filteredAndSortedStocks}
               selectedStock={selectedStock}
               onSelectStock={selectStock}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
+              emptyMessage={
+                filters.favoritesOnly && favorites.length === 0
+                  ? "Aucun titre suivi : ajoutez-en avec l'étoile du tableau."
+                  : undefined
+              }
               sortField={filters.sortField}
               sortDirection={filters.sortDirection}
               onSort={filters.handleSort}
@@ -225,6 +244,8 @@ export default function App() {
         isCompared={selectedStock ? comparison.isCompared(selectedStock.symbol) : false}
         isComparisonFull={comparison.isFull}
         onToggleCompare={toggleCompare}
+        isFavorite={selectedStock ? favorites.includes(selectedStock.symbol) : false}
+        onToggleFavorite={toggleFavorite}
       />
 
       {/* Comparator (FEAT-11) */}

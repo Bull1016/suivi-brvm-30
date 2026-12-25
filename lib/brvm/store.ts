@@ -104,13 +104,15 @@ const RELEASE_LOCK_SCRIPT =
 /** Composition shipped with the repository, used as the default active version. */
 export const COMPOSITION_VERSION = REPOSITORY_COMPOSITION_VERSION;
 
-/** Composition control metadata that must never be lost by a stocks write or reconciliation. */
+/** Metadata (composition control, market indices) that must never be lost by a stocks write or reconciliation. */
 const COMPOSITION_CONTROL_FIELDS = [
   "lastAnalyzedAvisUrl",
   "lastCompositionCheckUrl",
   "lastCompositionCheckAt",
   "lastUnchangedAvisUrl",
   "pendingComposition",
+  "indices",
+  "sessionDate",
 ] as const satisfies readonly (keyof BrvmState)[];
 
 

@@ -26,8 +26,25 @@ export interface StockData {
   dividendStatus?: DividendStatus;
   /** Dividend for the latest paid year among N-1 and N-2. */
   latestDividend: number | null;
+  /** Year of `latestDividend`; null when neither year paid one. Derived on read. */
+  latestDividendYear?: number | null;
+  /** Net dividend yield in % (latestDividend / currentPrice); null when either is unknown. Derived on read. */
+  dividendYield?: number | null;
   lastUpdated: string;
   source: "scraped" | "fallback" | "pending";
+}
+
+/** Sika code of a followed market index. */
+export type MarketIndexCode = "BRVM30" | "BRVMC" | "BRVMPR";
+
+/** Closing value of a BRVM index for one session. */
+export interface MarketIndex {
+  code: MarketIndexCode;
+  value: number;
+  /** Change versus the previous session's close, in %, computed from the two closes. */
+  variation: number | null;
+  /** Session date (YYYY-MM-DD). */
+  date: string;
 }
 
 /** One entry of an official BRVM 30 composition avis (avis n°191-2026 and successors). */
@@ -68,6 +85,10 @@ export interface BrvmState {
   lastUnchangedAvisUrl?: string;
   /** Candidate composition awaiting explicit human confirmation. */
   pendingComposition?: PendingComposition;
+  /** Market indices of the last session read (no history is kept). */
+  indices?: MarketIndex[];
+  /** Session of the served quotations (YYYY-MM-DD); null when it could not be established. */
+  sessionDate?: string | null;
 }
 
 export interface BulletinItem {
@@ -114,6 +135,8 @@ export interface BRVMResponse {
   compositionVersion?: string;
   /** Pending composition awaiting operator confirmation. */
   compositionUpdate?: PendingComposition | null;
+  indices?: MarketIndex[];
+  sessionDate?: string | null;
 }
 
 // ---------------------------------------------------------------------------

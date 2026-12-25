@@ -8,6 +8,7 @@ import { apiErrorMessage } from "../src/utils/api";
 vi.mock("../lib/brvm/scrape", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/brvm/scrape")>()),
   scrapeSikaQuotes: vi.fn(),
+  fetchMarketIndices: vi.fn(async () => []),
   fetchBRVMSectors: vi.fn(),
   scrapeStockDividends: vi.fn(),
   scrapeStockFundamentals: vi.fn(async () => ({ company: null, quote: null, history: null, events: null, errors: [] })),

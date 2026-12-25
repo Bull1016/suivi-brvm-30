@@ -3,6 +3,12 @@ import type { DividendHistory, StockData, DividendStatus } from "./types.js";
 
 const UNKNOWN_COUNTRY_CODE = "xx";
 
+/**
+ * Yield (%) above which price and dividend are taken as inconsistent: after a share split the
+ * price changes at once, the dividends only at their next synchronization (SNTS, 10 for 1).
+ */
+const MAX_PLAUSIBLE_YIELD = 30;
+
 /** Keeps supported country values safe for persistence and rendering. */
 export function normalizeCountryCode(country: unknown): string {
   return typeof country === "string" && /^[a-z]{2}$/.test(country)
@@ -72,6 +78,14 @@ export function processStockDividends(
       ? prevYearDiv.amount
       : 0;
 
+  const latestDividendYear = lastYearDiv?.paid ? lastYear : prevYearDiv?.paid ? lastYear - 1 : null;
+  // Unknown dividend or price: no yield, never 0 %.
+  const rawYield =
+    latestDividend > 0 && stock.currentPrice !== null && stock.currentPrice > 0
+      ? (latestDividend / stock.currentPrice) * 100
+      : null;
+  const dividendYield = rawYield !== null && rawYield <= MAX_PLAUSIBLE_YIELD ? rawYield : null;
+
   const sector =
     sectorMap[stock.symbol] ||
     stock.sector ||
@@ -91,6 +105,8 @@ export function processStockDividends(
     streak: consecutiveYears,
     dividendStatus,
     latestDividend,
+    latestDividendYear,
+    dividendYield,
     lastUpdated: touchedAt ?? stock.lastUpdated ?? "",
     source: stock.source === "pending" ? "pending" : stock.source || "fallback",
   };

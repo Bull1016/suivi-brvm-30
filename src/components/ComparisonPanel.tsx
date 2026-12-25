@@ -2,7 +2,7 @@ import React from "react";
 import { X } from "lucide-react";
 import type { StockData } from "@/lib/brvm/types";
 import { COUNTRIES_MAP, DIVIDEND_STATUS_LABELS } from "../constants/brvmData";
-import { formatPrice, formatVariation, MISSING_VALUE } from "../utils/formatters";
+import { formatPrice, formatVariation, formatYield, MISSING_VALUE } from "../utils/formatters";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { useComparedPer, type ComparedPer } from "../hooks/useComparedPer";
 import { formatWithUnit } from "../utils/fundamentalsFormat";
@@ -30,6 +30,7 @@ const ROWS: { label: string; value: (stock: StockData, per: Record<string, Compa
   { label: "Secteur", value: (s) => s.sector || MISSING_VALUE },
   { label: "Pays", value: (s) => COUNTRIES_MAP[s.country]?.name ?? MISSING_VALUE },
   { label: "Dernier dividende", value: (s) => formatPrice(s.latestDividend) },
+  { label: "Rendement net", value: (s) => formatYield(s.dividendYield) },
   { label: "Statut dividende", value: (s) => (s.dividendStatus ? DIVIDEND_STATUS_LABELS[s.dividendStatus] : MISSING_VALUE) },
   { label: "Série", value: (s) => `${s.streak} an${s.streak > 1 ? "s" : ""}` },
 ];
