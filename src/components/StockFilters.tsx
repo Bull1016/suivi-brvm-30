@@ -172,12 +172,24 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
           type="button"
           onClick={() => setFavoritesOnly(!favoritesOnly)}
           aria-pressed={favoritesOnly}
-          className={`h-11 px-3 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
-            favoritesOnly ? "bg-ink text-paper" : "bg-white text-ink hover:bg-slate-50"
-          }`}
+          className={`h-11 px-3 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${favoritesOnly ? "bg-ink text-paper" : "bg-white text-ink hover:bg-slate-50"
+            }`}
         >
           <Star className={`w-4 h-4 ${favoritesOnly ? "fill-amber-400 text-amber-400" : ""}`} aria-hidden="true" />
           <span>Mes titres ({favoriteCount})</span>
+        </button>
+
+        {/* Export of the displayed (filtered and sorted) stocks */}
+        <button
+          type="button"
+          onClick={onExportCsv}
+          disabled={exportCount === 0}
+          aria-label={`Exporter en CSV les ${exportCount} titre${exportCount > 1 ? "s" : ""} affiché${exportCount > 1 ? "s" : ""}`}
+          className="h-9 sm:h-11 px-2.5 sm:px-3.5 border-2 border-ink bg-white text-ink hover:bg-slate-50 font-bold text-xs uppercase tracking-wider flex items-center space-x-1.5 sm:space-x-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          id="btn-export-csv"
+        >
+          <Download className="w-4 h-4" aria-hidden="true" />
+          <span>CSV</span>
         </button>
 
         {/* Mobile Filter Sheet Button (< 640px) */}
@@ -280,28 +292,14 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
             type="button"
             onClick={() => setDividendFilter(dividendFilter === "ELIGIBLE" ? "ALL" : "ELIGIBLE")}
             aria-pressed={dividendFilter === "ELIGIBLE"}
-            className={`h-9 sm:h-11 px-2.5 sm:px-3.5 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center space-x-1.5 sm:space-x-2 transition-all cursor-pointer ${
-              dividendFilter === "ELIGIBLE"
-                ? "bg-emerald-600 text-white border-ink"
-                : "bg-white text-emerald-900 hover:bg-emerald-50"
-            }`}
+            className={`h-9 sm:h-11 px-2.5 sm:px-3.5 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center space-x-1.5 sm:space-x-2 transition-all cursor-pointer ${dividendFilter === "ELIGIBLE"
+              ? "bg-emerald-600 text-white border-ink"
+              : "bg-white text-emerald-900 hover:bg-emerald-50"
+              }`}
           >
             <span className="w-1.5 sm:w-2 h-1.5 sm:h-2 bg-emerald-400 border border-ink rounded-full" aria-hidden="true" />
             <span className="hidden sm:inline">Réguliers (D ≥ 3 ans)</span>
             <span className="sm:hidden">Réguliers</span>
-          </button>
-
-          {/* Export of the displayed (filtered and sorted) stocks */}
-          <button
-            type="button"
-            onClick={onExportCsv}
-            disabled={exportCount === 0}
-            aria-label={`Exporter en CSV les ${exportCount} titre${exportCount > 1 ? "s" : ""} affiché${exportCount > 1 ? "s" : ""}`}
-            className="h-9 sm:h-11 px-2.5 sm:px-3.5 border-2 border-ink bg-white text-ink hover:bg-slate-50 font-bold text-xs uppercase tracking-wider flex items-center space-x-1.5 sm:space-x-2 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-            id="btn-export-csv"
-          >
-            <Download className="w-4 h-4" aria-hidden="true" />
-            <span>CSV</span>
           </button>
         </div>
 
@@ -357,10 +355,10 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
                 pricePreset === "UNDER_2500"
                   ? "< 2 500 F"
                   : pricePreset === "2500_10000"
-                  ? "2 500–10 000 F"
-                  : pricePreset === "OVER_10000"
-                  ? "> 10 000 F"
-                  : `${minPrice || 0}–${maxPrice || "∞"} F`
+                    ? "2 500–10 000 F"
+                    : pricePreset === "OVER_10000"
+                      ? "> 10 000 F"
+                      : `${minPrice || 0}–${maxPrice || "∞"} F`
               }
               onRemove={() => {
                 setMinPrice("");
@@ -482,11 +480,10 @@ export const StockFilters: React.FC<StockFiltersProps> = ({
               <button
                 type="button"
                 onClick={() => setDividendFilter(dividendFilter === "ELIGIBLE" ? "ALL" : "ELIGIBLE")}
-                className={`w-full h-9 px-3 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center justify-between transition-all ${
-                  dividendFilter === "ELIGIBLE"
-                    ? "bg-emerald-600 text-white"
-                    : "bg-white text-emerald-900"
-                }`}
+                className={`w-full h-9 px-3 border-2 border-ink font-bold text-xs uppercase tracking-wider flex items-center justify-between transition-all ${dividendFilter === "ELIGIBLE"
+                  ? "bg-emerald-600 text-white"
+                  : "bg-white text-emerald-900"
+                  }`}
               >
                 <span>Réguliers (D ≥ 3 ans)</span>
                 <span className="w-2 h-2 bg-emerald-400 border border-ink rounded-full" />
