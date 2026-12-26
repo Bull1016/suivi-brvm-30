@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowLeft, Columns3, ExternalLink } from "lucide-react";
+import { ArrowLeft, Calculator, Columns3, ExternalLink } from "lucide-react";
 import { useFundamentals } from "../../hooks/useFundamentals";
 import { useSectorPeers } from "../../hooks/useSectorPeers";
 import { useStockList } from "../../hooks/useStockList";
@@ -20,7 +20,7 @@ import {
 import { BriefSection } from "./BriefSection";
 import { NoticesSection } from "./NoticesSection";
 import { SectorPositionSection } from "./SectorPositionSection";
-import { METHODOLOGY_PATH } from "../../utils/route";
+import { METHODOLOGY_PATH, simulatorUrl } from "../../utils/route";
 import { HistorySection } from "./HistorySection";
 import { ValuationSimulator } from "./ValuationSimulator";
 import { SectorComparator, type ComparedMetric } from "./SectorComparator";
@@ -122,6 +122,7 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
               </a>
               {inIndex && (
                 <div className="space-y-1">
+                  <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => (isCompared ? comparison.remove(data.symbol) : comparison.add(data.symbol))}
@@ -132,6 +133,14 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
                     <Columns3 className="w-4 h-4" aria-hidden="true" />
                     <span>{isCompared ? "Retirer du comparateur" : "Ajouter au comparateur"}</span>
                   </button>
+                  <a
+                    href={simulatorUrl([data.symbol])}
+                    className="h-11 px-3 bg-white hover:bg-slate-50 border-2 border-ink font-bold uppercase tracking-wider shadow-[2px_2px_0px_var(--color-ink)] inline-flex items-center gap-1.5"
+                  >
+                    <Calculator className="w-4 h-4" aria-hidden="true" />
+                    <span>Simuler un placement</span>
+                  </a>
+                  </div>
                   {!isCompared && comparison.isFull && (
                     <p id="page-compare-full-hint" className="text-ink/80">
                       Le comparateur contient déjà {MAX_COMPARED} titres : retirez-en un pour ajouter celui-ci.

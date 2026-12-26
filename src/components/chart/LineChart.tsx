@@ -18,11 +18,15 @@ interface LineChartProps {
   label: string;
   series: ChartSeries[];
   formatValue: (value: number) => string;
+  /** Labels of the value axis; plain numbers by default. */
+  formatTick?: (value: number) => string;
   /** Traded shares by date, drawn on their own scale under the lines. */
   volumes?: ReadonlyMap<string, number>;
   /** Events marked on the date axis ("D": dividend), detailed in the tooltip. */
   markers?: { date: string; text: string }[];
 }
+
+const plainNumber = (value: number): string => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(value);
 
 const PLOT_HEIGHT = 220;
 const VOLUME_HEIGHT = 44;
@@ -32,7 +36,7 @@ const MARGIN = { top: 10, right: 10, bottom: 24, left: 58 };
  * Line chart in inline SVG (no external script: strict CSP), with a crosshair that follows the
  * pointer or the arrow keys. Every value is also given by the table shown next to the chart.
  */
-export const LineChart: React.FC<LineChartProps> = ({ label, series, formatValue, volumes, markers = [] }) => {
+export const LineChart: React.FC<LineChartProps> = ({ label, series, formatValue, formatTick = plainNumber, volumes, markers = [] }) => {
   const { ref, width } = useElementWidth<HTMLDivElement>(640);
   const [active, setActive] = React.useState<number | null>(null);
 
@@ -112,7 +116,7 @@ export const LineChart: React.FC<LineChartProps> = ({ label, series, formatValue
             <g key={tick}>
               <line x1={MARGIN.left} x2={right} y1={y(tick)} y2={y(tick)} stroke="var(--color-ink)" strokeOpacity={0.12} />
               <text x={MARGIN.left - 6} y={y(tick)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--color-ink)" fillOpacity={0.75}>
-                {new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(tick)}
+                {formatTick(tick)}
               </text>
             </g>
           ))}

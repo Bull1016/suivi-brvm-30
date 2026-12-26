@@ -29,6 +29,16 @@ const TOPICS: { title: string; points: string[] }[] = [
     ],
   },
   {
+    title: "Simulateur de placement",
+    points: [
+      "Il rejoue des achats sur les clôtures passées, ajustées des fractionnements. Chaque titre reçoit sa part de chaque versement, sans rééquilibrage ; les achats se font en actions entières, à la clôture de la première séance où le titre est échangé, frais compris. Le reste demeure en liquidités.",
+      "Un dividende net est compté le jour de son détachement, un peu avant son paiement réel. Si un montant de la période est inconnu ou à vérifier, aucun dividende de ce titre n'est compté et la page le signale.",
+      "Le BRVM 30 reçoit les mêmes versements, sans frais ni dividendes : la comparaison avantage donc un placement qui en a touché.",
+      "Les scénarios démarrent le même placement chaque mois de l'historique, sur 1 à 3 ans. Le cas médian est une période réelle, au milieu du classement. En dessous de 12 périodes, rien n'est affiché.",
+      "Les titres étudiés sont ceux de l'indice aujourd'hui : ceux qui en sont sortis après une mauvaise période n'y figurent pas, ce qui embellit les résultats passés.",
+    ],
+  },
+  {
     title: "Dividendes",
     points: [
       "Les montants sont nets et ramenés à la base actuelle des titres. Sika publie parfois un montant brut : il n'est converti que si le taux de retenue est connu, sinon il est marqué « à vérifier ».",

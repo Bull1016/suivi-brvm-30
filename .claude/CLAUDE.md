@@ -40,7 +40,7 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels, médianes et position de chaque ratio) |
 | `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
-| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
+| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |
 | `data/stocks_cache.json` | État de départ (seed) |
 | `tests/` | Vitest ; `tests/fixtures/` = pages HTML réelles réduites |

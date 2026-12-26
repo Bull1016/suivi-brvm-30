@@ -11,6 +11,8 @@ export const GLOSSARY: Record<string, { term: string; definition: string }> = {
   detachment: { term: "Détachement", definition: "Jour à partir duquel l'acheteur de l'action ne reçoit plus le dividende annoncé. Le cours baisse en général d'autant." },
   totalReturn: { term: "Dividendes réinvestis", definition: "Gain total si chaque dividende net avait racheté des actions le jour de son détachement. Hors frais de courtage." },
   volatility: { term: "Volatilité annualisée", definition: "Ampleur habituelle des variations du cours, ramenée à un an. Plus elle est élevée, plus le cours est agité, à la hausse comme à la baisse." },
+  annualizedReturn: { term: "Rendement par an", definition: "Taux annuel constant qui aurait donné le même résultat, en tenant compte de la date de chaque versement." },
+  scenarios: { term: "Fiabilité", definition: "Deux périodes qui se chevauchent se ressemblent. Seul le nombre de périodes bout à bout dit combien de situations différentes ont été vues : 4 ou plus, correcte ; 2 ou 3, limitée ; 1, faible." },
   maxDrawdown: { term: "Pire baisse", definition: "Plus forte perte entre un sommet et le creux qui l'a suivi : ce qu'aurait perdu l'acheteur le plus malchanceux de la période." },
   untraded: { term: "Séances sans échange", definition: "Part des jours de bourse où aucun titre n'a changé de main. Plus elle est élevée, plus il peut être long de vendre." },
   completeness: { term: "Complétude", definition: "Part des informations attendues pour analyser la société qui sont réellement disponibles ici. Elle ne juge pas la société." },
