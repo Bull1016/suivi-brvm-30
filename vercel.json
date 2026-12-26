@@ -25,6 +25,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/simulateur",
+      "destination": "/index.html"
+    },
+    {
       "source": "/action/:symbol",
       "destination": "/index.html"
     }

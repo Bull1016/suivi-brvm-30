@@ -1,6 +1,7 @@
 import React from "react";
 import { Columns3, X } from "lucide-react";
 import type { StockData } from "@/lib/brvm/types";
+import { simulatorUrl } from "../utils/route";
 import { MAX_COMPARED, MIN_TO_COMPARE } from "../hooks/useComparison";
 
 interface ComparisonBarProps {
@@ -46,6 +47,12 @@ export const ComparisonBar: React.FC<ComparisonBarProps> = ({ compared, canCompa
         >
           Vider
         </button>
+        <a
+          href={simulatorUrl(compared.map((stock) => stock.symbol))}
+          className="h-9 px-3 border-2 border-ink bg-white hover:bg-slate-50 font-bold uppercase tracking-wider inline-flex items-center"
+        >
+          Simuler
+        </a>
         <button
           type="button"
           onClick={onOpen}

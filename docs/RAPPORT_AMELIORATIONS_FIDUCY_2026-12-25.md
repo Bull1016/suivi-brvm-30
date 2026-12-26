@@ -98,6 +98,10 @@ Je laisse de côté MACD, Bollinger et RSI : sur des titres peu échangés, ces 
 | 3.6 | **Page de méthodologie** | Sources, règles d'ajustement, limites. L'essentiel est déjà écrit dans `docs/`. | ★★ | S |
 | 3.7 | **Score** | Voir la décision n° 2 au §6. | ★★ | M |
 
+### Complément — Simulateur de placement
+
+> **Réalisé** (demande du 26/12/2026), d'après la page publique d'explication de Fiducy : rejeu d'un placement sur les cours passés, puis scénarios de 1 à 3 ans. L'historique de cinq ans, contre 25 annoncés par Fiducy, ne permet pas de durées plus longues.
+
 ### Lot 4 — Usage personnel
 
 | # | Amélioration | Contenu | Valeur | Effort |

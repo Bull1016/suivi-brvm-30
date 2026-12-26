@@ -1,7 +1,8 @@
 import React from "react";
-import { RefreshCw, FileText, Sparkles } from "lucide-react";
+import { Calculator, RefreshCw, FileText, Sparkles } from "lucide-react";
 import { formatDate, formatSessionDate } from "../utils/formatters";
 import { isMarketOpen } from "../utils/marketStatus";
+import { SIMULATOR_PATH } from "../utils/route";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface HeaderProps {
@@ -51,8 +52,15 @@ export const Header: React.FC<HeaderProps> = ({
         </h1>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <ThemeToggle />
+        <a
+          href={SIMULATOR_PATH}
+          className="h-11 inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-ink text-xs font-bold uppercase tracking-wider px-4 border-2 border-ink shadow-[2px_2px_0px_var(--color-ink)] focus-visible:ring-2 focus-visible:ring-emerald-500"
+        >
+          <Calculator className="w-4 h-4" aria-hidden="true" />
+          <span>Simulateur</span>
+        </a>
         {brvm30Url && (
           <a
             href={brvm30Url}
