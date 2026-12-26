@@ -99,6 +99,7 @@ export const BentoMetrics: React.FC<BentoMetricsProps> = ({ stats, indices = [],
               })}
             </dl>
             <p className="text-xs text-paper/80 mt-1 font-mono">Séance du {formatSessionDate(sessionDate)}</p>
+            <p className="text-xs text-paper/80 font-mono">Variation sur un jour, depuis la clôture précédente</p>
           </>
         ) : (
           <p className="text-xs text-paper/80 mt-1 font-mono">Indices disponibles après la prochaine synchronisation</p>

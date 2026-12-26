@@ -4,10 +4,12 @@ import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/re
 import type { StockData } from "../lib/brvm/types";
 import { GlossaryHint } from "../src/components/GlossaryHint";
 import { MarketMovers, marketMovers } from "../src/components/MarketMovers";
+import { SectorVariations } from "../src/components/SectorVariations";
 import { StocksTable } from "../src/components/StocksTable";
 import { FAVORITES_STORAGE_KEY, useFavorites } from "../src/hooks/useFavorites";
 import { parseTableFilters, serializeTableFilters } from "../src/utils/filterUrl";
 import { formatYield } from "../src/utils/formatters";
+import { sectorVariations } from "../src/utils/sectorVariations";
 import { isMarketOpen } from "../src/utils/marketStatus";
 
 function stock(symbol: string, overrides: Partial<StockData> = {}): StockData {
@@ -39,6 +41,36 @@ describe("Market movers", () => {
     const { getByRole } = render(<MarketMovers stocks={stocks} onSelectStock={onSelectStock} />);
     fireEvent.click(getByRole("button", { name: /UP5/ }));
     expect(onSelectStock).toHaveBeenCalledExactlyOnceWith(stocks[1]);
+  });
+});
+
+describe("Sector variations (Tonen comment)", () => {
+  const stocks = [
+    // 1 000 → 1 100 and 3 000 → 2 850: the sector goes from 4 000 to 3 950.
+    stock("BIG", { sector: "Télécommunications", variation: -5, marketCap: 2850 }),
+    stock("SML", { sector: "Télécommunications", variation: 10, marketCap: 1100 }),
+    stock("UP", { sector: "Énergie", variation: 2, marketCap: 500 }),
+    stock("NOCAP", { sector: "Énergie", variation: 50, marketCap: null }),
+    stock("NONE", { sector: "Industriels", variation: null, marketCap: 900 }),
+  ];
+
+  it("weighs each stock by its capitalization at the previous close and never invents a value", () => {
+    const [energy, telecom, industry] = sectorVariations(stocks);
+    expect(energy).toMatchObject({ sector: "Énergie", used: 1, total: 2 });
+    expect(energy.variation).toBeCloseTo(2);
+    expect(telecom).toMatchObject({ sector: "Télécommunications", up: 1, down: 1 });
+    expect(telecom.variation).toBeCloseTo(-1.25);
+    expect(industry).toMatchObject({ sector: "Industriels", variation: null, used: 0 });
+  });
+
+  it("shows the session, each change and the stocks left out", () => {
+    const { getByText, getAllByRole } = render(<SectorVariations stocks={stocks} sessionDate="2026-12-24" />);
+    expect(getByText("Séance du 24/12/2026")).toBeTruthy();
+    const rows = getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows[0]).toContain("+2.00%");
+    expect(rows[0]).toContain("1 sur 2 pris en compte");
+    expect(rows[1]).toContain("-1.25%");
+    expect(rows[2]).toContain("—");
   });
 });
 

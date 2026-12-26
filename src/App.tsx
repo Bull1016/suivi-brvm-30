@@ -25,6 +25,7 @@ import { CompositionUpdateBanner } from "./components/CompositionUpdateBanner";
 import { Header } from "./components/Header";
 import { NavigationTabs, TabType } from "./components/NavigationTabs";
 import { BentoMetrics } from "./components/BentoMetrics";
+import { SectorVariations } from "./components/SectorVariations";
 import { MarketMovers } from "./components/MarketMovers";
 import { StockFilters } from "./components/StockFilters";
 import { RatioFilters } from "./components/RatioFilters";
@@ -157,6 +158,9 @@ export default function App() {
         >
             {/* KPI bento cards */}
             <BentoMetrics stats={filters.stats} indices={indices} brvm30Url={brvm30Url} compositionVersion={compositionVersion} />
+
+            {/* Session change of each sector */}
+            <SectorVariations stocks={filters.processedStocks} sessionDate={sessionDate} />
 
             {/* Rises, falls and best yields of the session */}
             <MarketMovers stocks={filters.processedStocks} onSelectStock={selectStock} />
