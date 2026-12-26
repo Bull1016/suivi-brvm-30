@@ -24,6 +24,7 @@ const TOPICS: { title: string; points: string[] }[] = [
     points: [
       "Les clôtures sont ajustées des fractionnements. Les performances ne comprennent pas les dividendes, sauf la ligne « Dividendes réinvestis », qui suppose chaque dividende net réinvesti au cours du jour de son détachement, sans frais.",
       "Une période que l'historique ne couvre pas entièrement n'est pas affichée. Le BRVM 30 n'existe que depuis janvier 2023.",
+      "La variation des indices et des secteurs porte sur une séance : dernière clôture comparée à la clôture précédente. Celle d'un secteur est calculée sur ses titres du BRVM 30, pondérés par leur capitalisation ; ce n'est pas l'indice sectoriel officiel.",
       "La volatilité, la pire baisse et la part de séances sans échange portent sur un an au plus ; le nombre de séances utilisées est indiqué.",
     ],
   },

@@ -18,6 +18,7 @@
 - **Calendrier des dividendes** : onglet « Dividendes », détachements à venir puis passés par année, montant net, rendement et paiement.
 - **Mes titres** : l'étoile ajoute un titre aux favoris, gardés dans le navigateur seulement (`localStorage`) ; ils ne figurent pas dans l'URL.
 - **Indices** : BRVM 30, Composite et Prestige de la dernière séance, lus sur les pages Historiques de Sika Finance ; la variation est calculée entre deux clôtures. Seules les dernières valeurs sont conservées.
+- **Variations par secteur** : variation de la séance de chaque secteur, sur ses titres du BRVM 30 pondérés par leur capitalisation (`src/utils/sectorVariations.ts`) ; un titre sans variation ou sans capitalisation connue est écarté et signalé. Ce ne sont pas les indices sectoriels officiels.
 - **La séance en bref** : trois plus fortes hausses, trois plus fortes baisses, trois meilleurs rendements, nombre de titres en hausse et en baisse (sur les 30 titres, quels que soient les filtres).
 - **Date de séance et état du marché** : la date n'est affichée que si les cours relevés correspondent à la dernière clôture du Composite. « Heures de séance » suit l'horaire normal (9 h à 15 h GMT, jours ouvrés, fêtes ivoiriennes à date calculable) ; les fêtes annoncées par avis et les séances écourtées ne sont pas prises en compte.
 - **Glossaire** : le bouton « ? » à côté d'un terme (PER, ROE, flottant, bêta…) affiche sa définition (`src/constants/glossary.ts`).
