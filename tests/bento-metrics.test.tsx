@@ -35,6 +35,7 @@ it("shows the indices of the last session with their date", () => {
   );
   expect(getByText("231,14")).toBeTruthy();
   expect(getByText("Séance du 24/12/2026")).toBeTruthy();
+  expect(getByText("Variation sur un jour, depuis la clôture précédente")).toBeTruthy();
   expect(container.textContent).toContain("Composite475,96 -0.69%");
   // An index that could not be read is unknown, not 0.
   expect(container.textContent).toContain("Prestige—");
