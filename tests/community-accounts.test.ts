@@ -6,6 +6,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { toVercelGroupHandler, type AdapterRequest } from "../lib/brvm/adapters";
 import { communityConfig } from "../lib/community/config";
+import { unbanMember } from "../lib/community/moderation";
 import { ensureProfile, handleProblem, randomHandle } from "../lib/community/profiles";
 
 const MIGRATIONS = path.join(__dirname, "..", "db", "migrations");
@@ -288,6 +289,34 @@ describe("Sign-in with Google", () => {
     expect(String(end.headers.location)).toMatch(new RegExp(`^${SITE}/.*connexion=echec`));
     expect(await profileOf(victim)).toBeNull();
     expect(await count('"user"')).toBe(0);
+  });
+
+  it("refuses the address of a banned member who deleted the account, until the ban is lifted", async () => {
+    const address = "bloque@test.invalid";
+    const banned = await signedIn(address);
+    const { handle } = (await profileOf(banned))!;
+    await db.query("UPDATE profiles SET banned_at = now()");
+    expect((await banned.send("POST", "delete-account", { handle })).status).toBe(200);
+    expect(await count('"user"')).toBe(0);
+    const { rows } = await db.query("SELECT * FROM profiles");
+    expect(rows).toMatchObject([{ user_id: null, banned_email_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    expect(JSON.stringify(rows)).not.toContain(address);
+
+    const byCode = new Browser();
+    await byCode.send("POST", "email-code", { email: address });
+    const refused = await byCode.send("POST", "email-sign-in", { email: address.toUpperCase(), code: lastCode() });
+    expect(refused).toMatchObject({ status: 403, body: { success: false, message: expect.stringContaining("ne peut plus être utilisée") } });
+    await mockGoogle({ ...identity, email: address });
+    const byGoogle = new Browser();
+    const { end } = await roundTrip(byGoogle);
+    expect(end.status).toBe(302);
+    expect(String(end.headers.location)).toMatch(/^https:\/\/suivi\.example\/.*connexion=echec/);
+    expect(await profileOf(byGoogle)).toBeNull();
+    expect(await count('"user"')).toBe(0);
+    await signedIn("autre@test.invalid");
+
+    expect(await unbanMember(db, handle)).toBe(true);
+    expect(await profileOf(await signedIn(address))).not.toBeNull();
   });
 
   it("never redirects outside the site", async () => {

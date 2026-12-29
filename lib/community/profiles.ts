@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 import type { MemberProfile } from "../brvm/types.js";
 import type { Database } from "./db.js";
 
@@ -85,12 +85,31 @@ export async function renameProfile(db: Database, userId: string, handle: string
   }
 }
 
+/** Keyed hash of an address: it cannot be read back, nor guessed from the database alone. */
+function bannedEmailHash(secret: string, email: string): string {
+  return createHmac("sha256", secret).update(`banned-email:${email.toLowerCase()}`).digest("hex");
+}
+
+/** Whether an address belonged to a member banned before deleting the account. */
+export async function isBannedEmail(db: Database, secret: string, email: string): Promise<boolean> {
+  const { rows } = await db.query("SELECT 1 FROM profiles WHERE banned_email_hash = $1 LIMIT 1", [bannedEmailHash(secret, email)]);
+  return rows.length > 0;
+}
+
 /**
  * Deletes an account with its sessions, Google link and pending code. The profile loses its link to
- * the account; it stays only when posts or comments still need an author ("Compte supprimé").
+ * the account; it stays only when posts or comments still need an author ("Compte supprimé"), or when the
+ * member was banned: it then keeps a hash of the address, so that the ban outlives the account.
  */
-export async function deleteAccount(db: Database, userId: string): Promise<void> {
-  const { rows } = await db.query<{ id: string }>("SELECT id FROM profiles WHERE user_id = $1", [userId]);
+export async function deleteAccount(db: Database, userId: string, secret: string): Promise<void> {
+  const { rows } = await db.query<{ id: string; email: string }>(
+    `SELECT p.id, u."email" FROM profiles p JOIN "user" u ON u."id" = p.user_id WHERE p.user_id = $1`,
+    [userId]
+  );
+  // Before the deletion: a failure in between must not let a banned member go.
+  if (rows[0]) {
+    await db.query("UPDATE profiles SET banned_email_hash = $2 WHERE id = $1 AND banned_at IS NOT NULL", [rows[0].id, bannedEmailHash(secret, rows[0].email)]);
+  }
   await db.query(
     `WITH gone AS (DELETE FROM "user" WHERE "id" = $1 RETURNING "email")
      DELETE FROM "verification" USING gone WHERE "identifier" = 'sign-in-otp-' || gone."email"`,
@@ -98,7 +117,7 @@ export async function deleteAccount(db: Database, userId: string): Promise<void>
   );
   if (!rows[0]) return;
   await db.query(
-    `DELETE FROM profiles p WHERE p.id = $1 AND p.user_id IS NULL
+    `DELETE FROM profiles p WHERE p.id = $1 AND p.user_id IS NULL AND p.banned_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM posts WHERE author_id = p.id)
        AND NOT EXISTS (SELECT 1 FROM comments WHERE author_id = p.id)`,
     [rows[0].id]

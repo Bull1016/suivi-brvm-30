@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import { communityConfig, type CommunityConfig } from "./config.js";
 import { getPool } from "./db.js";
+import { isBannedEmail } from "./profiles.js";
 
 /** Lifetime of a session. It is not extended on use, so the cookie and the database always agree. */
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
@@ -10,6 +11,9 @@ export const CODE_MINUTES = 10;
 
 /** Name stored for every account: the real one is never kept, the public name is the profile handle. */
 const ACCOUNT_NAME = "Membre";
+
+/** Error code of an account refused because its address belongs to a banned member. */
+export const BANNED_ADDRESS = "BANNED_ADDRESS";
 
 /** OAuth tokens of an account: useless after sign-in, and the ID token holds the name and photo. */
 const NO_TOKENS = {
@@ -26,7 +30,11 @@ const NO_TOKENS = {
  */
 export async function createAuth(config: CommunityConfig, database: Pool) {
   // Loaded on demand: the functions that only serve quotations never pay for it.
-  const [{ betterAuth }, { emailOTP }] = await Promise.all([import("better-auth"), import("better-auth/plugins/email-otp")]);
+  const [{ betterAuth }, { APIError }, { emailOTP }] = await Promise.all([
+    import("better-auth"),
+    import("better-auth/api"),
+    import("better-auth/plugins/email-otp"),
+  ]);
   return betterAuth({
     appName: "Suivi BRVM 30",
     baseURL: config.baseUrl,
@@ -42,7 +50,15 @@ export async function createAuth(config: CommunityConfig, database: Pool) {
     rateLimit: { enabled: false },
     advanced: { ipAddress: { disableIpTracking: true } },
     databaseHooks: {
-      user: { create: { before: async (user) => ({ data: { ...user, name: ACCOUNT_NAME, image: null } }) } },
+      user: {
+        create: {
+          before: async (user) => {
+            // The address is proven at this point, by the code or by Google.
+            if (await isBannedEmail(database, config.secret, user.email)) throw new APIError("FORBIDDEN", { code: BANNED_ADDRESS, message: "Banned address" });
+            return { data: { ...user, name: ACCOUNT_NAME, image: null } };
+          },
+        },
+      },
       account: { create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) } },
     },
     plugins: [

@@ -212,7 +212,7 @@ describe("Posts", () => {
   it("stays without author once the account is deleted", async () => {
     const user = await member();
     const id = await publish(user);
-    await deleteAccount(state.pool as Parameters<typeof deleteAccount>[0], user);
+    await deleteAccount(state.pool as Parameters<typeof deleteAccount>[0], user, "test-only-secret");
     expect((await page(id)).post).toMatchObject({ author: null, body: "Texte" });
   });
 
@@ -285,6 +285,50 @@ describe("Votes", () => {
     expect(read).toEqual(expected);
     const malformed: Record<string, string>[] = [{ sort: "id; DROP" }, { limit: "0" }, { limit: "21" }, { limit: "x" }];
     for (const query of malformed) expect((await call(null, "GET", "posts", query)).status).toBe(400);
+  });
+});
+
+describe("Report alerts", () => {
+  const sent = vi.fn<typeof fetch>();
+  const report = async (id: string, resource = "post-report") =>
+    expect((await call(await member(), "POST", resource, { id }, { reason: "spam", details: "https://piege.example" })).status).toBe(200);
+
+  beforeEach(() => {
+    vi.stubEnv("RESEND_API_KEY", "test-key");
+    vi.stubEnv("AUTH_EMAIL_FROM", "Suivi <connexion@test.invalid>");
+    vi.stubEnv("MODERATION_EMAIL", "moderation@test.invalid");
+    sent.mockReset().mockImplementation(async () => Response.json({ id: "mail" }));
+    vi.stubGlobal("fetch", sent);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends one e-mail per message waiting, without any member text", async () => {
+    const id = await publish(await member(), { title: "Titre du membre" });
+    await report(id);
+    await report(id);
+    expect(sent).toHaveBeenCalledTimes(1);
+    const mail = JSON.parse(String(sent.mock.calls[0][1]?.body));
+    expect(mail.to).toEqual(["moderation@test.invalid"]);
+    expect(mail.text).toContain("Une publication a été signalée. Motif : publicité ou arnaque.");
+    expect(mail.text).toContain(`${SITE}/admin`);
+    expect(JSON.stringify(mail)).not.toMatch(/Titre du membre|piege/);
+    // Once handled, a new report alerts again.
+    await db.query("UPDATE reports SET resolved_at = now(), resolution = 'dismissed'");
+    await report(id);
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves the report without an address, or when the e-mail fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const id = await publish(await member());
+    vi.stubEnv("MODERATION_EMAIL", "");
+    await report(id);
+    expect(sent).not.toHaveBeenCalled();
+    vi.stubEnv("MODERATION_EMAIL", "moderation@test.invalid");
+    sent.mockRejectedValue(new Error("network"));
+    await report(await comment(await member(), id, "Réponse"), "comment-report");
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect((await db.query("SELECT 1 FROM reports")).rows).toHaveLength(2);
   });
 });
 

@@ -6,6 +6,7 @@ import MarkdownText from "../src/components/community/MarkdownText";
 import { HomeDiscussions } from "../src/components/community/PostPreview";
 import { PostPage } from "../src/components/community/PostPage";
 import { AdminModeration } from "../src/components/admin/AdminModeration";
+import { PrivacyPage } from "../src/components/PrivacyPage";
 import { NavigationTabs } from "../src/components/NavigationTabs";
 import { useAccount } from "../src/hooks/useAccount";
 import { plainExcerpt, subjectPrice } from "../src/utils/community";
@@ -279,6 +280,14 @@ describe("Moderation", () => {
       { action: "ban", handle: AUTHOR.handle, hideAll: true },
       { action: "hide", target: "comment", id: "4" },
     ]);
+  });
+});
+
+describe("Privacy page", () => {
+  it("gives an address to write to", () => {
+    render(<PrivacyPage />);
+    const link = within(screen.getByRole("heading", { name: "Contact" }).parentElement!).getByRole("link");
+    expect(link.getAttribute("href")).toBe(`mailto:${link.textContent}`);
   });
 });
 

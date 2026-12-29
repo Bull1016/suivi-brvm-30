@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
 
 /** One section of an information page. */
-export type InfoTopic = { title: string; points: string[] };
+export type InfoTopic = { title: string; points: React.ReactNode[] };
 
 /** Static page made of titled lists: method, community rules, privacy. */
 export const InfoPage: React.FC<{ title: string; intro: string; topics: InfoTopic[]; back?: { href: string; label: string } }> = ({
@@ -31,8 +31,8 @@ export const InfoPage: React.FC<{ title: string; intro: string; topics: InfoTopi
           <section key={topic.title} className="bg-white border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] p-4 sm:p-5 space-y-2">
             <h2 className="text-sm font-black uppercase tracking-wider">{topic.title}</h2>
             <ul className="list-disc pl-5 space-y-2 text-sm leading-relaxed">
-              {topic.points.map((point) => (
-                <li key={point}>{point}</li>
+              {topic.points.map((point, index) => (
+                <li key={index}>{point}</li>
               ))}
             </ul>
           </section>

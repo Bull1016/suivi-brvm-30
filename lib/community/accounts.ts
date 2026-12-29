@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { checkRateLimit } from "../brvm/http.js";
 import type { RouteResult } from "../brvm/routes.js";
 import type { AccountStatus } from "../brvm/types.js";
-import { getCommunity, type Community } from "./auth.js";
+import { BANNED_ADDRESS, getCommunity, type Community } from "./auth.js";
 import { communityConfig } from "./config.js";
 import { sendSignInCode } from "./email.js";
 import { deleteAccount, ensureProfile, handleProblem, renameProfile } from "./profiles.js";
@@ -162,7 +162,9 @@ export async function signInWithCode(headers: HeaderMap, body: unknown): Promise
   if (!CODE_PATTERN.test(otp)) return failure(400, "Le code compte 6 chiffres.");
   const response = await callAuth(community, headers, "/sign-in/email-otp", { email, otp });
   if (!response.ok) {
-    const message = CODE_ERRORS[await errorCode(response, "E-mail sign-in")];
+    const code = await errorCode(response, "E-mail sign-in");
+    if (code === BANNED_ADDRESS) return failure(403, "Cette adresse ne peut plus être utilisée pour la communauté.");
+    const message = CODE_ERRORS[code];
     return message ? failure(400, message) : failure(502, "La connexion a échoué. Réessayez.");
   }
   // The Better Auth body holds the e-mail and the session token: it stays here.
@@ -200,7 +202,7 @@ export async function removeAccount(user: SessionUser, headers: HeaderMap, body:
   if (!community) return unavailable();
   const { handle } = await ensureProfile(community.db, user.id);
   if (field(body, "handle") !== handle) return failure(400, "Saisissez votre pseudo exact pour confirmer la suppression.");
-  await deleteAccount(community.db, user.id);
+  await deleteAccount(community.db, user.id, community.config.secret);
   // The account is gone: a failure here only leaves a cookie without session.
   const { cookies } = await signOut(headers);
   return { status: 200, body: { success: true }, cookies };

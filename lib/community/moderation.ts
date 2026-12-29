@@ -76,7 +76,10 @@ export async function readModeration(db: Database): Promise<ModerationState> {
   };
 }
 
-/** Adds the report of a member, once per message. "missing" when it is no longer visible, "own" when the member wrote it. */
+/**
+ * Adds the report of a member, once per message. "first" when no other one was waiting on that message,
+ * "missing" when the message is no longer visible, "own" when the member wrote it.
+ */
 export async function addReport(
   db: Database,
   reporterId: string,
@@ -84,18 +87,19 @@ export async function addReport(
   id: string,
   reason: ReportReason,
   details: string | null
-): Promise<"added" | "missing" | "own"> {
+): Promise<"first" | "added" | "missing" | "own"> {
   const found = await db.query<{ is_own: boolean }>(
     `SELECT author_id = $2 AS is_own FROM ${TABLES[target]} WHERE id = $1 AND deleted_at IS NULL AND hidden_at IS NULL`,
     [id, reporterId]
   );
   if (!found.rows[0]) return "missing";
   if (found.rows[0].is_own) return "own";
-  await db.query(
-    `INSERT INTO reports (${target}_id, reporter_id, reason, details) VALUES ($1, $2, $3, $4) ON CONFLICT (${target}_id, reporter_id) DO NOTHING`,
+  const { rows } = await db.query<{ is_first: boolean }>(
+    `INSERT INTO reports (${target}_id, reporter_id, reason, details) VALUES ($1, $2, $3, $4) ON CONFLICT (${target}_id, reporter_id) DO NOTHING
+     RETURNING NOT EXISTS (SELECT 1 FROM reports r WHERE r.${target}_id = $1 AND r.resolved_at IS NULL) AS is_first`,
     [id, reporterId, reason, details]
   );
-  return "added";
+  return rows[0]?.is_first ? "first" : "added";
 }
 
 /** Hides a message from everyone, its author included, and closes its reports. false when there is no such message. */
@@ -139,6 +143,6 @@ export async function banMember(db: Database, handle: string, hideAll: boolean):
 
 /** Lets a banned member take part again; their hidden messages stay hidden. */
 export async function unbanMember(db: Database, handle: string): Promise<boolean> {
-  const { rows } = await db.query("UPDATE profiles SET banned_at = NULL WHERE lower(handle) = lower($1) AND banned_at IS NOT NULL RETURNING id", [handle]);
+  const { rows } = await db.query("UPDATE profiles SET banned_at = NULL, banned_email_hash = NULL WHERE lower(handle) = lower($1) AND banned_at IS NOT NULL RETURNING id", [handle]);
   return rows.length > 0;
 }

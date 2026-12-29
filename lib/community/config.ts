@@ -12,6 +12,8 @@ export type CommunityConfig = {
   baseUrl: string;
   google: { clientId: string; clientSecret: string } | null;
   email: EmailDelivery | null;
+  /** Address told about new reports; null = no alert. */
+  moderationEmail: string | null;
 };
 
 /** Reads an environment variable, "" when unset. */
@@ -60,5 +62,5 @@ export function communityConfig(): CommunityConfig | null {
   }
   const clientId = env("GOOGLE_CLIENT_ID");
   const clientSecret = env("GOOGLE_CLIENT_SECRET");
-  return { databaseUrl, secret, baseUrl, google: clientId && clientSecret ? { clientId, clientSecret } : null, email: emailDelivery() };
+  return { databaseUrl, secret, baseUrl, google: clientId && clientSecret ? { clientId, clientSecret } : null, email: emailDelivery(), moderationEmail: env("MODERATION_EMAIL") || null };
 }

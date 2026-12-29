@@ -4,6 +4,7 @@ import { getState } from "../brvm/store.js";
 import type { FeedSort, MarketIndexCode, PostSubject, ReportReason, VoteValue } from "../brvm/types.js";
 import { getCommunity } from "./auth.js";
 import type { Database } from "./db.js";
+import { sendReportAlert } from "./email.js";
 import {
   addReport,
   banMember,
@@ -27,8 +28,14 @@ const COMMENT_MAX = 5_000;
 const ID_PATTERN = /^[1-9]\d{0,17}$/;
 const SUBJECT_PATTERN = /^[A-Z0-9]{2,8}$/;
 
-/** Reasons a member can give, as the database accepts them. */
-const REPORT_REASONS: readonly ReportReason[] = ["spam", "abuse", "misinformation", "personal_data", "other"];
+/** Reasons a member can give, as the database accepts them, and how the operator alert names them. */
+const REPORT_REASONS: Readonly<Record<ReportReason, string>> = {
+  spam: "publicité ou arnaque",
+  abuse: "insulte, menace ou harcèlement",
+  misinformation: "fausse information ou manipulation de cours",
+  personal_data: "données personnelles",
+  other: "autre motif",
+};
 const REPORT_DETAILS_MAX = 1_000;
 
 /** Indices a post can be about, besides the stocks of the BRVM 30. */
@@ -203,9 +210,23 @@ export async function vote(user: SessionUser, target: "post" | "comment", id: st
   });
 }
 
+/** Alerts the operator by e-mail when an address is set. A failure is only logged: the report itself is saved. */
+async function alertOperator(target: ModerationTarget, reason: ReportReason): Promise<void> {
+  const community = await getCommunity();
+  if (!community?.config.moderationEmail || !community.config.email) return;
+  try {
+    // One counter for everyone: a wave of reports must not flood the mailbox.
+    if (!(await checkRateLimit("reportAlert", "operator"))) return;
+    const what = `Une ${target === "post" ? "publication" : "réponse"} a été signalée. Motif : ${REPORT_REASONS[reason]}.`;
+    await sendReportAlert(community.config.email, community.config.moderationEmail, what, community.config.baseUrl);
+  } catch (error) {
+    console.error("Report alert not sent:", error);
+  }
+}
+
 /** Reports a post or a comment of someone else to the operators. Reporting it again changes nothing. */
 export async function report(user: SessionUser, target: ModerationTarget, id: string, body: unknown): Promise<RouteResult> {
-  const reason = REPORT_REASONS.find((known) => known === textField(body, "reason"));
+  const reason = (Object.keys(REPORT_REASONS) as ReportReason[]).find((known) => known === textField(body, "reason"));
   const details = textField(body, "details");
   if (!reason) return failure(400, "Choisissez un motif.");
   if ([...details].length > REPORT_DETAILS_MAX) return failure(400, "Les précisions ne doivent pas dépasser 1 000 caractères.");
@@ -215,6 +236,7 @@ export async function report(user: SessionUser, target: ModerationTarget, id: st
     const result = await addReport(db, reporterId, target, id, reason, details || null);
     if (result === "missing") return failure(404, notFound);
     if (result === "own") return failure(403, "Vous pouvez modifier ou supprimer votre propre message.");
+    if (result === "first") await alertOperator(target, reason);
     return { status: 200, body: { success: true } };
   });
 }

@@ -95,7 +95,7 @@ server.ts                            # Serveur Express de développement & produ
 
 ### Base Postgres (Communauté, en cours)
 
-Les comptes et les publications iront dans Postgres (Neon) ; les cours et les analyses restent dans Redis. `db/migrations/` contient le schéma : `0001_auth.sql` (tables de Better Auth 1.7.32) puis `0002_community.sql` (profils anonymes, publications, commentaires, votes, signalements). `tests/community-schema.test.ts` les applique à un Postgres embarqué (PGlite), sans réseau. Une route `auth: "user"` (`routes.ts`) exige une session ; une route `auth: "visitor"` la lit sans l'exiger.
+Les comptes et les publications iront dans Postgres (Neon) ; les cours et les analyses restent dans Redis. `db/migrations/` contient le schéma : `0001_auth.sql` (tables de Better Auth 1.7.32) puis `0002_community.sql` (profils anonymes, publications, commentaires, votes, signalements) et `0003_banned_addresses.sql` (empreinte d'un membre bloqué). `tests/community-schema.test.ts` les applique à un Postgres embarqué (PGlite), sans réseau. Une route `auth: "user"` (`routes.ts`) exige une session ; une route `auth: "visitor"` la lit sans l'exiger.
 
 #### Comptes des membres
 
@@ -104,7 +104,7 @@ Connexion par Google ou par un code à 6 chiffres envoyé par e-mail (Resend), s
 - **Anonymat** : pseudo et avatar sont tirés au hasard, le pseudo est modifiable une fois. Le nom, la photo et les jetons Google ne sont pas enregistrés. L'e-mail l'est : l'exploitant peut relier un pseudo à une adresse.
 - **Session** : 30 jours, sans prolongation.
 - **Code** : valable 10 minutes, 3 essais, stocké haché ; 6 codes par heure et par adresse, 10 par quart d'heure et par IP.
-- **Suppression du compte** : efface l'e-mail, les sessions et le lien Google. Le profil ne reste, détaché, que s'il a des publications.
+- **Suppression du compte** : efface l'e-mail, les sessions et le lien Google. Le profil ne reste, détaché, que s'il a des publications ou s'il était bloqué.
 
 | Variable | Rôle |
 |---|---|
@@ -113,12 +113,13 @@ Connexion par Google ou par un code à 6 chiffres envoyé par e-mail (Resend), s
 | `BETTER_AUTH_URL` | Adresse publique du site, en https (`http://127.0.0.1:3000` en local) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Facultatif : bouton Google |
 | `RESEND_API_KEY`, `AUTH_EMAIL_FROM` | Facultatif : codes par e-mail, depuis un domaine vérifié dans Resend |
+| `MODERATION_EMAIL` | Facultatif : adresse prévenue des signalements, par Resend |
 
 Tant que les trois premières manquent, ou qu'aucun mode de connexion n'est configuré, le bouton « Se connecter » reste masqué et le reste du site fonctionne normalement.
 
 Mise en service :
 
-1. Appliquer les migrations dans l'ordre : `psql "$DATABASE_URL" -f db/migrations/0001_auth.sql`, puis `0002_community.sql`.
+1. Appliquer les migrations dans l'ordre : `psql "$DATABASE_URL" -f db/migrations/0001_auth.sql`, puis `0002_community.sql` et `0003_banned_addresses.sql`. Une nouvelle migration s'applique **avant** de déployer le code qui l'utilise.
 2. Dans Google Cloud, créer un client OAuth « Application Web » avec l'URI de redirection `<BETTER_AUTH_URL>/api/auth/callback/google`.
 3. Vérifier le domaine d'envoi dans Resend (SPF et DKIM).
 4. Définir les variables dans Vercel, puis redéployer. Une prévisualisation Vercel a sa propre adresse : la connexion n'y fonctionne que si `BETTER_AUTH_URL` y correspond.
@@ -142,7 +143,8 @@ Onglet « Communauté » de l'accueil (`/communaute`) et page de chaque publicat
 - **Signalement** : « Signaler » sous chaque message des autres, avec un motif ; un seul par compte et par message. L'auteur ne sait pas qui l'a signalé, et `/admin` ne le montre pas non plus.
 - **`/admin`, « Modération de la communauté »** (jeton `ADMIN_TOKEN`) : masquer ou rétablir un message, classer un signalement sans suite, bloquer ou débloquer un membre, avec ou sans masquage de tous ses messages. Débloquer un membre ne rétablit pas ses messages.
 - **Message masqué** : invisible pour tous, auteur compris ; son texte reste dans la base. **Membre bloqué** : il ne peut plus publier, modifier, voter ni signaler, mais peut encore supprimer ses messages visibles et son compte.
-- **Limite connue** : un membre bloqué peut supprimer son compte et en créer un autre avec la même adresse.
+- **Réinscription** : si un membre bloqué supprime son compte, son profil garde une empreinte (HMAC) de son adresse, qui empêche d'en recréer un avec elle ; « Débloquer » l'efface. La clé est `BETTER_AUTH_SECRET` : la changer rend ces empreintes inutilisables. Une autre adresse reste possible.
+- **Alerte par e-mail** : avec `MODERATION_EMAIL` et Resend, un e-mail part au premier signalement en attente d'un message, 10 par heure au plus. Il ne contient aucun texte écrit par un membre. Un échec d'envoi est journalisé, et le signalement reste enregistré.
 - **Pages** : règles (`/communaute/regles`) et confidentialité (`/confidentialite`), à tenir à jour quand une donnée conservée ou un service change.
 
 Les routes `/api/community/posts*` et `/api/community/comments*` partagent la fonction `api/community/forum.ts`, la 12ᵉ et dernière permise : une nouvelle route doit rejoindre un groupe existant.
