@@ -1,9 +1,10 @@
-import React, { useCallback, useMemo, useState, lazy, Suspense } from "react";
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
 import type { StockData } from "@/lib/brvm/types";
 
 // Hooks (audit M-08): data fetching and filters live outside the component
+import { useAccount } from "./hooks/useAccount";
 import { useStatusMessage } from "./hooks/useStatusMessage";
 import { useStocks } from "./hooks/useStocks";
 import { useStockFilters } from "./hooks/useStockFilters";
@@ -14,7 +15,7 @@ import { useComparison } from "./hooks/useComparison";
 import { useFavorites } from "./hooks/useFavorites";
 import { useMarketFundamentals } from "./hooks/useMarketFundamentals";
 import { useRatioFilters } from "./hooks/useRatioFilters";
-import { METHODOLOGY_PATH } from "./utils/route";
+import { COMMUNITY_PATH, METHODOLOGY_PATH } from "./utils/route";
 import { ratioCoverage, ratioNote } from "./utils/ratioFilters";
 import { ComparisonBar } from "./components/ComparisonBar";
 import { ComparisonPanel } from "./components/ComparisonPanel";
@@ -25,6 +26,7 @@ import { CompositionUpdateBanner } from "./components/CompositionUpdateBanner";
 import { Header } from "./components/Header";
 import { AccountMenu } from "./components/account/AccountMenu";
 import { NavigationTabs, TabType } from "./components/NavigationTabs";
+import { CommunityFeed } from "./components/community/CommunityFeed";
 import { BentoMetrics } from "./components/BentoMetrics";
 import { SectorVariations } from "./components/SectorVariations";
 import { MarketMovers } from "./components/MarketMovers";
@@ -43,14 +45,29 @@ const BulletinAnalysisView = lazy(() =>
   }))
 );
 
-export default function App() {
+export default function App({ initialTab = "STOCKS" }: { initialTab?: TabType }) {
   const lastYear = new Date().getFullYear() - 1;
 
-  const [activeTab, setActiveTab] = useState<TabType>("STOCKS");
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   // The drawer follows the selected symbol, so it always shows the latest data of the stock.
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
 
   const { statusMsg, showStatus } = useStatusMessage();
+  const account = useAccount();
+
+  // The community has its own address, so that it can be linked and a Google sign-in comes back to it.
+  const changeTab = useCallback((tab: TabType) => {
+    setActiveTab(tab);
+    window.history.replaceState(window.history.state, "", `${tab === "COMMUNITY" ? COMMUNITY_PATH : "/"}${window.location.search}`);
+  }, []);
+  useEffect(() => {
+    const followAddress = () => {
+      const isCommunity = window.location.pathname.startsWith(COMMUNITY_PATH);
+      setActiveTab((tab) => (isCommunity ? "COMMUNITY" : tab === "COMMUNITY" ? "STOCKS" : tab));
+    };
+    window.addEventListener("popstate", followAddress);
+    return () => window.removeEventListener("popstate", followAddress);
+  }, []);
   const {
     stocks,
     isLoadingStocks,
@@ -139,7 +156,7 @@ export default function App() {
           lastSync={lastSync}
           sessionDate={sessionDate}
           onTriggerSync={triggerSync}
-          account={<AccountMenu showStatus={showStatus} />}
+          account={<AccountMenu account={account} showStatus={showStatus} />}
         />
 
         {/* Pending composition detected from the official avis */}
@@ -149,7 +166,11 @@ export default function App() {
         />
 
         {/* Tab navigation */}
-        <NavigationTabs activeTab={activeTab} onTabChange={setActiveTab} />
+        <NavigationTabs
+          activeTab={activeTab}
+          onTabChange={changeTab}
+          hasCommunity={account.status?.isOpen === true || activeTab === "COMMUNITY"}
+        />
 
         {/* ── STOCKS TAB ─────────────────────────────────────────── */}
         <div
@@ -280,6 +301,11 @@ export default function App() {
               />
             </Suspense>
             )}
+        </div>
+
+        {/* ── COMMUNITY TAB ───────────────────────────────────────── */}
+        <div id="community-panel" role="tabpanel" aria-labelledby="community-tab" hidden={activeTab !== "COMMUNITY"}>
+          {activeTab === "COMMUNITY" && <CommunityFeed account={account} stocks={stocks} showStatus={showStatus} />}
         </div>
 
         <footer className="font-mono text-xs">

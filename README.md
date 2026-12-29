@@ -125,6 +125,18 @@ Mise en service :
 
 En local, avec `npm run dev` et `NODE_ENV=development`, un code demandé sans Resend s'affiche dans le terminal. Ouvrir le site à l'adresse exacte de `BETTER_AUTH_URL` (`127.0.0.1` et `localhost` sont deux origines différentes).
 
+#### Publications et réponses
+
+Onglet « Communauté » de l'accueil (`/communaute`) et page de chaque publication (`/communaute/<id>`), masqués tant que les comptes ne sont pas configurés. La lecture est ouverte à tous ; publier et répondre demande un compte.
+
+- **Publication** : titre (5 à 200 caractères), texte Markdown facultatif (10 000), valeur ou indice facultatif. Le dernier cours connu et sa séance sont enregistrés avec elle et ne changent plus, même si elle est modifiée.
+- **Réponses** : imbriquées, 5 000 caractères, 1 000 au plus par publication.
+- **Suppression par l'auteur** : le texte est effacé de la base ; l'emplacement ne reste affiché que s'il porte encore des réponses visibles.
+- **Texte des membres** : ni HTML brut ni image distante (affichée comme un lien) ; liens en `nofollow ugc`.
+- **Limites par compte** : 10 publications par heure ; 30 réponses et modifications par quart d'heure.
+
+Les routes `/api/community/posts*` et `/api/community/comments*` partagent la fonction `api/community/forum.ts`, la 12ᵉ et dernière permise : une nouvelle route doit rejoindre un groupe existant.
+
 ### Données dans Redis
 
 | Clé | Contenu | Écrite sous |

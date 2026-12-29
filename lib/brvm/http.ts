@@ -51,6 +51,10 @@ export const RATE_LIMIT_PROFILES = {
   signinCode: { maxRequests: 10, windowMs: 15 * 60_000, window: "15 m" },
   /** Sign-in codes sent to one address (key: its hash), whatever the caller. */
   signinAddress: { maxRequests: 6, windowMs: 60 * 60_000, window: "1 h" },
+  /** Posts published by one member (key: account id). */
+  publish: { maxRequests: 10, windowMs: 60 * 60_000, window: "1 h" },
+  /** Comments and edits of one member (key: account id). */
+  comment: { maxRequests: 30, windowMs: 15 * 60_000, window: "15 m" },
   /** Handle change and account deletion. */
   profile: { maxRequests: 20, windowMs: 15 * 60_000, window: "15 m" },
 } as const satisfies Record<string, RateLimitConfig>;

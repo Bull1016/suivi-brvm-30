@@ -29,6 +29,16 @@ import {
   signOut,
   startGoogleSignIn,
 } from "../community/accounts.js";
+import {
+  feed,
+  postPage,
+  publishComment,
+  publishPost,
+  removeComment,
+  removePost,
+  updateComment,
+  updatePost,
+} from "../community/forum.js";
 import type { HeaderMap, SessionUser } from "../community/session.js";
 
 /** HTTP methods used by the API. */
@@ -328,6 +338,67 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "La déconnexion a échoué.",
     handle: ({ headers }) => signOut(headers),
   },
+  {
+    // Posts and comments (community plan, lot 2): open to read, session required to write.
+    method: "GET",
+    path: "/api/community/posts",
+    auth: "visitor",
+    errorMessage: "Impossible de charger les publications.",
+    handle: ({ user, query }) => feed(user, query),
+  },
+  {
+    method: "POST",
+    path: "/api/community/posts",
+    auth: "user",
+    errorMessage: "Erreur lors de la publication.",
+    readsBody: true,
+    handle: async (ctx) => publishPost(member(ctx), ctx.body),
+  },
+  {
+    method: "GET",
+    path: "/api/community/posts/:id",
+    auth: "visitor",
+    errorMessage: "Impossible de charger la publication.",
+    handle: ({ user, params }) => postPage(user, params.id ?? ""),
+  },
+  {
+    method: "POST",
+    path: "/api/community/posts/:id",
+    auth: "user",
+    errorMessage: "Erreur lors de la modification.",
+    readsBody: true,
+    handle: async (ctx) => updatePost(member(ctx), ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/posts/:id/delete",
+    auth: "user",
+    errorMessage: "Erreur lors de la suppression.",
+    handle: async (ctx) => removePost(member(ctx), ctx.params.id ?? ""),
+  },
+  {
+    method: "POST",
+    path: "/api/community/posts/:id/comments",
+    auth: "user",
+    errorMessage: "Erreur lors de l'envoi du commentaire.",
+    readsBody: true,
+    handle: async (ctx) => publishComment(member(ctx), ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/comments/:id",
+    auth: "user",
+    errorMessage: "Erreur lors de la modification.",
+    readsBody: true,
+    handle: async (ctx) => updateComment(member(ctx), ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/comments/:id/delete",
+    auth: "user",
+    errorMessage: "Erreur lors de la suppression.",
+    handle: async (ctx) => removeComment(member(ctx), ctx.params.id ?? ""),
+  },
 ];
 
 /** Query parameter naming the grouped route, set by the rewrites of vercel.json. */
@@ -353,6 +424,14 @@ export const VERCEL_GROUPS: Readonly<Record<string, Readonly<Record<string, stri
     "email-code": "/api/auth/email-code",
     "email-sign-in": "/api/auth/email-sign-in",
     "sign-out": "/api/auth/sign-out",
+  },
+  "/api/community/forum": {
+    posts: "/api/community/posts",
+    post: "/api/community/posts/:id",
+    "post-delete": "/api/community/posts/:id/delete",
+    "post-comments": "/api/community/posts/:id/comments",
+    comment: "/api/community/comments/:id",
+    "comment-delete": "/api/community/comments/:id/delete",
   },
 };
 

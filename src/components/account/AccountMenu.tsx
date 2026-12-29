@@ -1,6 +1,6 @@
 import React from "react";
 import { LogIn } from "lucide-react";
-import { useAccount } from "../../hooks/useAccount";
+import type { Account } from "../../hooks/useAccount";
 import type { ShowStatus } from "../../hooks/useStatusMessage";
 import { AccountDialog } from "./AccountDialog";
 import { Avatar } from "./Avatar";
@@ -23,10 +23,7 @@ const BUTTON =
   "h-11 inline-flex items-center gap-2 bg-white hover:bg-slate-50 text-ink text-xs font-bold border-2 border-ink shadow-[2px_2px_0px_var(--color-ink)] active:translate-x-0.5 active:translate-y-0.5 transition-all focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer";
 
 /** "Se connecter" button, or avatar of the member, with its dialog. Hidden while accounts are not configured. */
-export const AccountMenu: React.FC<{ showStatus: ShowStatus }> = ({ showStatus }) => {
-  const account = useAccount();
-  const [isOpen, setIsOpen] = React.useState(false);
-  const close = React.useCallback(() => setIsOpen(false), []);
+export const AccountMenu: React.FC<{ account: Account; showStatus: ShowStatus }> = ({ account, showStatus }) => {
 
   React.useEffect(() => {
     const result = takeSignInResult();
@@ -43,7 +40,7 @@ export const AccountMenu: React.FC<{ showStatus: ShowStatus }> = ({ showStatus }
       {profile ? (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={account.openDialog}
           aria-label={`Mon compte : ${profile.handle}`}
           aria-haspopup="dialog"
           title={profile.handle}
@@ -55,7 +52,7 @@ export const AccountMenu: React.FC<{ showStatus: ShowStatus }> = ({ showStatus }
       ) : (
         <button
           type="button"
-          onClick={() => setIsOpen(true)}
+          onClick={account.openDialog}
           aria-haspopup="dialog"
           className={`${BUTTON} px-4 uppercase tracking-wider`}
           id="btn-account"
@@ -64,7 +61,7 @@ export const AccountMenu: React.FC<{ showStatus: ShowStatus }> = ({ showStatus }
           <span>Se connecter</span>
         </button>
       )}
-      {isOpen && <AccountDialog account={account} status={account.status} onClose={close} showStatus={showStatus} />}
+      {account.isDialogOpen && <AccountDialog account={account} status={account.status} onClose={account.closeDialog} showStatus={showStatus} />}
     </>
   );
 };

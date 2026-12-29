@@ -38,11 +38,11 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels, médianes et position de chaque ratio) |
-| `lib/community/` | Espace Communauté (en cours) : `config` (variables ; null = connexion fermée), `auth` (Better Auth, chargé à la demande), `session`, `accounts` (cas d'usage), `profiles` (pseudo anonyme), `email` (Resend) |
+| `lib/community/` | Espace Communauté (en cours) : `config` (variables ; null = connexion fermée), `auth` (Better Auth, chargé à la demande), `session`, `accounts` (cas d'usage), `profiles` (pseudo anonyme), `email` (Resend), `forum` (publications et réponses : cas d'usage), `posts` (leur SQL) |
 | `db/migrations/` | Schéma Postgres de la communauté ; ne jamais modifier une migration déjà appliquée, en ajouter une |
-| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts` et `api/community/account.ts` regroupent plusieurs routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`, limite de 12 fonctions) |
+| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts`, `api/community/account.ts` et `api/community/forum.ts` regroupent plusieurs routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`) ; la limite de 12 fonctions est atteinte : ajouter à un groupe existant |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
-| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
+| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/communaute` (onglet de l'accueil), `/communaute/<id>`, `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |
 | `data/stocks_cache.json` | État de départ (seed) |
 | `tests/` | Vitest ; `tests/fixtures/` = pages HTML réelles réduites |

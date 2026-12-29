@@ -573,8 +573,77 @@ export interface MemberProfile {
 /** Response of GET /api/community/me. */
 export interface AccountStatus {
   success: true;
+  /** false while the community is not configured: its tab stays hidden. */
+  isOpen: boolean;
   /** Ways to sign in that are configured; the sign-in button is hidden when there is none. */
   methods: { google: boolean; email: boolean };
   /** null when signed out. */
   profile: MemberProfile | null;
+}
+
+/** Public author of a post or a comment. */
+export interface MemberAuthor {
+  handle: string;
+  avatarSeed: string;
+}
+
+/** Stock or index a post is about, with its last price when the post was written. */
+export interface PostSubject {
+  code: string;
+  /** In FCFA for a stock, in points for an index; null when unknown. */
+  price: number | null;
+  /** Session of the price (YYYY-MM-DD). */
+  priceDate: string | null;
+}
+
+/** Fields shared by the feed and the page of a post. */
+interface PostBase {
+  id: string;
+  title: string;
+  subject: PostSubject | null;
+  /** null once the account is deleted. */
+  author: MemberAuthor | null;
+  /** Written by the reader. */
+  isMine: boolean;
+  createdAt: string;
+  editedAt: string | null;
+  commentCount: number;
+}
+
+/** Post of the feed, with the start of its Markdown text. */
+export interface PostSummary extends PostBase {
+  excerpt: string;
+}
+
+/** Whole post; `body` (Markdown) is null once deleted by its author. */
+export interface PostDetail extends PostBase {
+  body: string | null;
+}
+
+/** Comment of a post, in reading order. */
+export interface CommentItem {
+  id: string;
+  /** 0 for a direct comment, 1 for a reply to it, and so on. */
+  depth: number;
+  /** Markdown; null when removed but still holding visible replies. */
+  body: string | null;
+  author: MemberAuthor | null;
+  isMine: boolean;
+  createdAt: string;
+  editedAt: string | null;
+}
+
+/** Response of GET /api/community/posts. */
+export interface FeedResponse {
+  success: true;
+  posts: PostSummary[];
+  /** Value of `cursor` for the next page; null at the end. */
+  nextCursor: string | null;
+}
+
+/** Response of GET /api/community/posts/:id. */
+export interface PostResponse {
+  success: true;
+  post: PostDetail;
+  comments: CommentItem[];
 }

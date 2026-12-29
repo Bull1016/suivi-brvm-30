@@ -1,7 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountMenu } from "../src/components/account/AccountMenu";
+import { AccountMenu as Menu } from "../src/components/account/AccountMenu";
+import { useAccount } from "../src/hooks/useAccount";
 import { avatarPattern, AVATAR_SIZE } from "../src/utils/avatar";
+
+/** Menu with its own account, as a page mounts it. */
+const AccountMenu = (props: { showStatus: typeof showStatus }) => <Menu account={useAccount()} {...props} />;
 
 const PROFILE = { handle: "Baobab-Prudent-4821", avatarSeed: "0a1b2c3d4e5f6071", canChangeHandle: true };
 const fetchMock = vi.fn<typeof fetch>();

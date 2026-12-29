@@ -11,20 +11,26 @@ type AccountResponse = { success?: boolean; message?: unknown; errorId?: unknown
 
 const NETWORK_ERROR = "Connexion au serveur impossible. Réessayez.";
 
-/** Posts to an account route; never throws. */
-async function post(path: string, body: Record<string, string> = {}): Promise<{ data: AccountResponse; error: ActionError }> {
+/** Posts JSON to a community route; never throws. */
+export async function postJson<T extends { success?: boolean; message?: unknown; errorId?: unknown }>(
+  path: string,
+  body: Record<string, string> = {}
+): Promise<{ data: Partial<T>; error: ActionError }> {
   try {
     const res = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = (await res.json()) as AccountResponse;
+    const data = (await res.json()) as T;
     return { data, error: res.ok && data.success ? null : apiErrorMessage(data, "L'opération a échoué. Réessayez.") };
   } catch {
     return { data: {}, error: NETWORK_ERROR };
   }
 }
+
+/** Posts to an account route. */
+const post = (path: string, body?: Record<string, string>) => postJson<AccountResponse>(path, body);
 
 /** Reads the account status; throws when the server does not answer as expected. */
 async function fetchStatus(signal?: AbortSignal): Promise<AccountStatus> {
@@ -37,6 +43,9 @@ async function fetchStatus(signal?: AbortSignal): Promise<AccountStatus> {
 /** Account of the visitor: ways to sign in, anonymous profile and actions. `status` is null until known, or when unavailable. */
 export function useAccount() {
   const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const openDialog = useCallback(() => setIsDialogOpen(true), []);
+  const closeDialog = useCallback(() => setIsDialogOpen(false), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,7 +104,7 @@ export function useAccount() {
     [setProfile]
   );
 
-  return { status, signInWithGoogle, requestCode, signInWithCode, signOut, changeHandle, deleteAccount };
+  return { status, isDialogOpen, openDialog, closeDialog, signInWithGoogle, requestCode, signInWithCode, signOut, changeHandle, deleteAccount };
 }
 
 /** Account state and actions, as handed to the dialog. */

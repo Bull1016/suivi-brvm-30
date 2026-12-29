@@ -1,0 +1,173 @@
+import { checkRateLimit, type RateLimitProfile } from "../brvm/http.js";
+import type { RouteResult } from "../brvm/routes.js";
+import { getState } from "../brvm/store.js";
+import type { MarketIndexCode, PostSubject } from "../brvm/types.js";
+import { getCommunity } from "./auth.js";
+import type { Database } from "./db.js";
+import { createComment, createPost, deleteComment, deletePost, editComment, editPost, listPosts, readPost } from "./posts.js";
+import { ensureProfile } from "./profiles.js";
+import type { SessionUser } from "./session.js";
+
+const TITLE_MIN = 5;
+const TITLE_MAX = 200;
+const POST_MAX = 10_000;
+const COMMENT_MAX = 5_000;
+
+/** Database ids: positive integers that fit a bigint. */
+const ID_PATTERN = /^[1-9]\d{0,17}$/;
+const SUBJECT_PATTERN = /^[A-Z0-9]{2,8}$/;
+
+/** Indices a post can be about, besides the stocks of the BRVM 30. */
+const INDEX_CODES: readonly MarketIndexCode[] = ["BRVM30", "BRVMC", "BRVMPR"];
+
+/** Control characters except tab and newline, and the marks that reverse the reading direction of the page. */
+const UNSAFE_CHARACTERS = /(?![\n\t])\p{Cc}|[\u202A-\u202E\u2066-\u2069]/gu;
+
+/** Builds a failure response. */
+function failure(status: number, message: string): RouteResult {
+  return { status, body: { success: false, message } };
+}
+
+const NOT_AVAILABLE = "L'espace Communauté n'est pas disponible pour le moment.";
+const POST_NOT_FOUND = "Publication introuvable.";
+const COMMENT_NOT_FOUND = "Commentaire introuvable.";
+
+/** Reads a text of a JSON body, cleaned and trimmed; "" when absent or not a string. */
+function textField(body: unknown, name: string): string {
+  const value = (body as Record<string, unknown> | null | undefined)?.[name];
+  return typeof value === "string" ? value.replaceAll("\r\n", "\n").replace(UNSAFE_CHARACTERS, "").trim() : "";
+}
+
+/** Reads the title and text of a post, or explains what is wrong. */
+function postFields(body: unknown): { title: string; text: string } | string {
+  const title = textField(body, "title").replace(/\s+/g, " ");
+  const text = textField(body, "body");
+  // Counted in characters, as the database does, not in UTF-16 units.
+  const length = [...title].length;
+  if (length < TITLE_MIN || length > TITLE_MAX) return `Le titre doit compter entre ${TITLE_MIN} et ${TITLE_MAX} caractères.`;
+  if ([...text].length > POST_MAX) return "Le texte ne doit pas dépasser 10 000 caractères.";
+  return { title, text };
+}
+
+/** Reads the text of a comment, or explains what is wrong. */
+function commentText(body: unknown): { text: string } | string {
+  const text = textField(body, "body");
+  if (!text) return "Écrivez votre commentaire.";
+  return [...text].length > COMMENT_MAX ? "Le commentaire ne doit pas dépasser 5 000 caractères." : { text };
+}
+
+/**
+ * Finds the subject of a post with its last known price, which stays attached to the post. The price
+ * is left out when its session is unknown. null when the code is not followed by the site.
+ */
+async function findSubject(code: string): Promise<PostSubject | null> {
+  const state = await getState();
+  if (INDEX_CODES.some((known) => known === code)) {
+    const index = state.indices?.find((i) => i.code === code);
+    return { code, price: index?.value ?? null, priceDate: index?.date ?? null };
+  }
+  const stock = state.stocks.find((s) => s.symbol === code);
+  if (!stock) return null;
+  const isDated = Boolean(stock.currentPrice && state.sessionDate);
+  return { code, price: isDated ? stock.currentPrice : null, priceDate: isDated ? state.sessionDate! : null };
+}
+
+/**
+ * Runs a write for a member: finds the profile, refuses a banned one, and counts the write against the
+ * limit of the account, when there is one.
+ */
+async function asWriter(
+  user: SessionUser,
+  limit: RateLimitProfile | null,
+  write: (db: Database, authorId: string) => Promise<RouteResult>
+): Promise<RouteResult> {
+  const community = await getCommunity();
+  if (!community) return failure(503, NOT_AVAILABLE);
+  await ensureProfile(community.db, user.id);
+  const { rows } = await community.db.query<{ id: string; is_banned: boolean }>(
+    "SELECT id, banned_at IS NOT NULL AS is_banned FROM profiles WHERE user_id = $1",
+    [user.id]
+  );
+  if (!rows[0] || rows[0].is_banned) return failure(403, "Votre compte ne peut plus publier.");
+  if (limit && !(await checkRateLimit(limit, user.id))) return failure(429, "Vous publiez trop vite. Réessayez un peu plus tard.");
+  return write(community.db, rows[0].id);
+}
+
+/** Answer of an edit or a deletion. */
+function changed(done: boolean, notFound: string): RouteResult {
+  return done ? { status: 200, body: { success: true } } : failure(404, notFound);
+}
+
+/** Returns one page of the feed. */
+export async function feed(user: SessionUser | undefined, query: Record<string, string>): Promise<RouteResult> {
+  const community = await getCommunity();
+  if (!community) return failure(503, NOT_AVAILABLE);
+  const subject = (query.subject ?? "").toUpperCase();
+  const cursor = query.cursor ?? "";
+  if ((subject && !SUBJECT_PATTERN.test(subject)) || (cursor && !ID_PATTERN.test(cursor))) return failure(400, "Filtre invalide.");
+  const page = await listPosts(community.db, user?.id ?? null, { subject: subject || null, cursor: cursor || null });
+  return { status: 200, body: { success: true, ...page } };
+}
+
+/** Returns a post and its comments. */
+export async function postPage(user: SessionUser | undefined, id: string): Promise<RouteResult> {
+  const community = await getCommunity();
+  if (!community) return failure(503, NOT_AVAILABLE);
+  const page = ID_PATTERN.test(id) ? await readPost(community.db, user?.id ?? null, id) : null;
+  return page ? { status: 200, body: { success: true, ...page } } : failure(404, POST_NOT_FOUND);
+}
+
+/** Publishes a post. */
+export async function publishPost(user: SessionUser, body: unknown): Promise<RouteResult> {
+  const fields = postFields(body);
+  if (typeof fields === "string") return failure(400, fields);
+  const code = textField(body, "subject").toUpperCase();
+  const subject = code ? await findSubject(code) : null;
+  if (code && !subject) return failure(400, "Ce titre ne fait pas partie des valeurs suivies.");
+  return asWriter(user, "publish", async (db, authorId) => ({
+    status: 201,
+    body: { success: true, id: await createPost(db, authorId, { title: fields.title, body: fields.text, subject }) },
+  }));
+}
+
+/** Edits a post of the member. Its subject stays: the price attached to it belongs to the day it was written. */
+export async function updatePost(user: SessionUser, id: string, body: unknown): Promise<RouteResult> {
+  const fields = postFields(body);
+  if (typeof fields === "string") return failure(400, fields);
+  if (!ID_PATTERN.test(id)) return failure(404, POST_NOT_FOUND);
+  return asWriter(user, "comment", async (db, authorId) => changed(await editPost(db, authorId, id, fields.title, fields.text), POST_NOT_FOUND));
+}
+
+/** Deletes a post of the member. */
+export async function removePost(user: SessionUser, id: string): Promise<RouteResult> {
+  if (!ID_PATTERN.test(id)) return failure(404, POST_NOT_FOUND);
+  return asWriter(user, null, async (db, authorId) => changed(await deletePost(db, authorId, id), POST_NOT_FOUND));
+}
+
+/** Adds a comment to a post, or a reply to one of its comments (`parentId`). */
+export async function publishComment(user: SessionUser, postId: string, body: unknown): Promise<RouteResult> {
+  const fields = commentText(body);
+  if (typeof fields === "string") return failure(400, fields);
+  const parentId = textField(body, "parentId");
+  if (!ID_PATTERN.test(postId) || (parentId && !ID_PATTERN.test(parentId))) return failure(404, POST_NOT_FOUND);
+  return asWriter(user, "comment", async (db, authorId) => {
+    const result = await createComment(db, authorId, postId, parentId || null, fields.text);
+    if (result === "missing") return failure(404, "Cette publication ou ce commentaire n'est plus disponible.");
+    if (result === "full") return failure(409, "Cette discussion a atteint sa taille maximale.");
+    return { status: 201, body: { success: true, id: result.id } };
+  });
+}
+
+/** Edits a comment of the member. */
+export async function updateComment(user: SessionUser, id: string, body: unknown): Promise<RouteResult> {
+  const fields = commentText(body);
+  if (typeof fields === "string") return failure(400, fields);
+  if (!ID_PATTERN.test(id)) return failure(404, COMMENT_NOT_FOUND);
+  return asWriter(user, "comment", async (db, authorId) => changed(await editComment(db, authorId, id, fields.text), COMMENT_NOT_FOUND));
+}
+
+/** Deletes a comment of the member. */
+export async function removeComment(user: SessionUser, id: string): Promise<RouteResult> {
+  if (!ID_PATTERN.test(id)) return failure(404, COMMENT_NOT_FOUND);
+  return asWriter(user, null, async (db, authorId) => changed(await deleteComment(db, authorId, id), COMMENT_NOT_FOUND));
+}

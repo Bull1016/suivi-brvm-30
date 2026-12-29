@@ -89,6 +89,7 @@ export async function accountStatus(user: SessionUser | undefined): Promise<Rout
   const community = user ? await getCommunity() : null;
   const body: AccountStatus = {
     success: true,
+    isOpen: config !== null,
     methods: { google: Boolean(config?.google), email: Boolean(config?.email) },
     profile: user && community ? await ensureProfile(community.db, user.id) : null,
   };

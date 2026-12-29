@@ -61,6 +61,38 @@
       "destination": "/api/community/account?resource=sign-out"
     },
     {
+      "source": "/api/community/posts",
+      "destination": "/api/community/forum?resource=posts"
+    },
+    {
+      "source": "/api/community/posts/:id",
+      "destination": "/api/community/forum?resource=post&id=:id"
+    },
+    {
+      "source": "/api/community/posts/:id/delete",
+      "destination": "/api/community/forum?resource=post-delete&id=:id"
+    },
+    {
+      "source": "/api/community/posts/:id/comments",
+      "destination": "/api/community/forum?resource=post-comments&id=:id"
+    },
+    {
+      "source": "/api/community/comments/:id",
+      "destination": "/api/community/forum?resource=comment&id=:id"
+    },
+    {
+      "source": "/api/community/comments/:id/delete",
+      "destination": "/api/community/forum?resource=comment-delete&id=:id"
+    },
+    {
+      "source": "/communaute",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/communaute/:id",
+      "destination": "/index.html"
+    },
+    {
       "source": "/admin",
       "destination": "/index.html"
     },

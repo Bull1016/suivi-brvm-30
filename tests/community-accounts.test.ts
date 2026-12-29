@@ -110,7 +110,7 @@ describe("Configuration", () => {
       vi.stubEnv(name, value);
       expect(communityConfig(), name).toBeNull();
       const me = await new Browser().send("GET", "me");
-      expect(me.body).toEqual({ success: true, methods: { google: false, email: false }, profile: null });
+      expect(me.body).toEqual({ success: true, isOpen: false, methods: { google: false, email: false }, profile: null });
       expect((await new Browser().send("POST", "email-code", { email: EMAIL })).status).toBe(503);
       expect((await new Browser().send("POST", "google", {})).status).toBe(503);
       vi.stubEnv(name, name === "DATABASE_URL" ? "postgres://unused" : name === "BETTER_AUTH_URL" ? SITE : "x".repeat(40));
