@@ -1,6 +1,7 @@
 import React from "react";
 import type { AccountStatus } from "@/lib/brvm/types";
 import type { Account } from "../../hooks/useAccount";
+import { PRIVACY_PATH } from "../../utils/route";
 import { FormError, LINK_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON, TextField, useAction } from "./controls";
 
 /** Sign-in with Google, or with a 6-digit code sent by e-mail. The first sign-in creates the account. */
@@ -101,7 +102,10 @@ export const SignInPanel: React.FC<{ account: Account; methods: AccountStatus["m
       <FormError message={error} />
       <p className="text-xs text-ink/70">
         Le site conserve votre adresse e-mail pour vous reconnaître : son exploitant peut donc relier un pseudo à une adresse. Vous pouvez supprimer votre compte à
-        tout moment.
+        tout moment.{" "}
+        <a href={PRIVACY_PATH} className="underline hover:no-underline">
+          Confidentialité
+        </a>
       </p>
     </div>
   );

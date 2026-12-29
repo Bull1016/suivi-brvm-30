@@ -5,7 +5,7 @@ import type { Account } from "../../hooks/useAccount";
 import { publishPost, useFeed } from "../../hooks/useCommunity";
 import type { ShowStatus } from "../../hooks/useStatusMessage";
 import { INDEX_SUBJECTS } from "../../utils/community";
-import { parseCommunityView, withCommunitySubject } from "../../utils/route";
+import { RULES_PATH, parseCommunityView, withCommunitySubject } from "../../utils/route";
 import { FormError, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../account/controls";
 import { PostCard } from "./PostCard";
 import { TextForm } from "./TextForm";
@@ -122,7 +122,10 @@ export const CommunityFeed: React.FC<{ account: Account; stocks: StockData[]; sh
         )}
       </div>
       <p className="text-xs text-ink/70">
-        Les messages n'engagent que leurs auteurs et ne constituent pas un conseil en investissement.
+        Les messages n'engagent que leurs auteurs et ne constituent pas un conseil en investissement.{" "}
+        <a href={RULES_PATH} className="underline hover:no-underline">
+          Règles de la communauté
+        </a>
       </p>
 
       {isWriting && isMember && (

@@ -5,6 +5,7 @@ import type { ShowStatus } from "../../hooks/useStatusMessage";
 import { LINK_BUTTON } from "../account/controls";
 import { Byline } from "./Byline";
 import { DeleteButton } from "./DeleteButton";
+import { ReportButton } from "./ReportButton";
 import { TextForm } from "./TextForm";
 import { VoteControl } from "./VoteControl";
 
@@ -22,6 +23,8 @@ interface ThreadProps {
   canReply: boolean;
   /** Whether the post is still open to votes. */
   canVote: boolean;
+  /** Whether messages can be reported: the community is open. */
+  canReport: boolean;
   isMember: boolean;
   onSignIn: () => void;
   showStatus: ShowStatus;
@@ -31,7 +34,7 @@ interface ThreadProps {
 }
 
 /** One comment with its actions. */
-const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">> = ({ comment, canReply, canVote, isMember, onSignIn, showStatus, onReply, onEdit, onDelete }) => {
+const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">> = ({ comment, canReply, canVote, canReport, isMember, onSignIn, showStatus, onReply, onEdit, onDelete }) => {
   const [mode, setMode] = React.useState<"read" | "reply" | "edit">("read");
   const close = () => setMode("read");
   const { id, body, author } = comment;
@@ -69,6 +72,7 @@ const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">
               Répondre
             </button>
           )}
+          {!comment.isMine && canReport && <ReportButton target="comments" id={id} author={author?.handle ?? null} isMember={isMember} onSignIn={onSignIn} showStatus={showStatus} />}
           {comment.isMine && (
             <>
               <button type="button" className={LINK_BUTTON} onClick={() => setMode("edit")}>

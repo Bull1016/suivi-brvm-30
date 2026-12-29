@@ -1,4 +1,4 @@
-import type { PostSubject } from "@/lib/brvm/types";
+import type { PostSubject, ReportReason } from "@/lib/brvm/types";
 import { formatIndexValue, formatPrice, formatSessionDate } from "./formatters";
 
 /** Indices a post can be about, with their usual name. */
@@ -26,3 +26,12 @@ export function plainExcerpt(markdown: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Reasons of a report, as members and operators read them. */
+export const REPORT_REASONS: Readonly<Record<ReportReason, string>> = {
+  spam: "Publicité ou arnaque",
+  abuse: "Insulte, menace ou harcèlement",
+  misinformation: "Fausse information ou manipulation de cours",
+  personal_data: "Données personnelles",
+  other: "Autre motif",
+};

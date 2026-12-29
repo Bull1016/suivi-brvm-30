@@ -15,7 +15,7 @@ import { useComparison } from "./hooks/useComparison";
 import { useFavorites } from "./hooks/useFavorites";
 import { useMarketFundamentals } from "./hooks/useMarketFundamentals";
 import { useRatioFilters } from "./hooks/useRatioFilters";
-import { COMMUNITY_PATH, METHODOLOGY_PATH, withCommunitySubject } from "./utils/route";
+import { COMMUNITY_PATH, METHODOLOGY_PATH, PRIVACY_PATH, withCommunitySubject } from "./utils/route";
 import { ratioCoverage, ratioNote } from "./utils/ratioFilters";
 import { ComparisonBar } from "./components/ComparisonBar";
 import { ComparisonPanel } from "./components/ComparisonPanel";
@@ -313,9 +313,12 @@ export default function App({ initialTab = "STOCKS" }: { initialTab?: TabType })
           {activeTab === "COMMUNITY" && <CommunityFeed account={account} stocks={stocks} showStatus={showStatus} />}
         </div>
 
-        <footer className="font-mono text-xs">
+        <footer className="font-mono text-xs flex flex-wrap gap-x-6">
           <a href={METHODOLOGY_PATH} className="inline-flex min-h-[44px] items-center underline hover:no-underline">
             Méthodologie : sources, calculs et limites
+          </a>
+          <a href={PRIVACY_PATH} className="inline-flex min-h-[44px] items-center underline hover:no-underline">
+            Confidentialité
           </a>
         </footer>
       </main>

@@ -1,5 +1,5 @@
 /** Page served for a location of the SPA (no router dependency, plan phase 5). */
-export type AppRoute = { page: "home" } | { page: "admin" } | { page: "methodology" } | { page: "simulator" } | { page: "community" } | { page: "post"; id: string } | { page: "stock"; symbol: string };
+export type AppRoute = { page: "home" } | { page: "admin" } | { page: "methodology" } | { page: "simulator" } | { page: "community" } | { page: "rules" } | { page: "privacy" } | { page: "post"; id: string } | { page: "stock"; symbol: string };
 
 /** Path of the methodology page. */
 export const METHODOLOGY_PATH = "/methodologie";
@@ -10,11 +10,17 @@ export const SIMULATOR_PATH = "/simulateur";
 /** Path of the community feed, a tab of the home page. */
 export const COMMUNITY_PATH = "/communaute";
 
+/** Path of the community rules. */
+export const RULES_PATH = `${COMMUNITY_PATH}/regles`;
+
+/** Path of the privacy page. */
+export const PRIVACY_PATH = "/confidentialite";
+
 /** Symbols are 2 to 8 letters or digits (BRVM tickers). */
 const SYMBOL_PATTERN = /^[A-Za-z0-9]{2,8}$/;
 
 /**
- * Resolves a pathname: "/admin", "/methodologie", "/simulateur", "/communaute", "/communaute/<id>", "/action/<SYMB>" (any case, trailing slash allowed), anything
+ * Resolves a pathname: "/admin", "/methodologie", "/simulateur", "/confidentialite", "/communaute", "/communaute/regles", "/communaute/<id>", "/action/<SYMB>" (any case, trailing slash allowed), anything
  * else is the home page. A malformed symbol still opens the stock page, which reports it.
  */
 export function resolveRoute(pathname: string): AppRoute {
@@ -23,6 +29,8 @@ export function resolveRoute(pathname: string): AppRoute {
   if (path === METHODOLOGY_PATH) return { page: "methodology" };
   if (path === SIMULATOR_PATH) return { page: "simulator" };
   if (path === COMMUNITY_PATH) return { page: "community" };
+  if (path === RULES_PATH) return { page: "rules" };
+  if (path === PRIVACY_PATH) return { page: "privacy" };
   const post = path.match(/^\/communaute\/([^/]+)$/);
   // The id is checked by the server, which answers "introuvable".
   if (post) return { page: "post", id: post[1] };

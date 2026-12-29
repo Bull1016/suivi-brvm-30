@@ -1,9 +1,19 @@
 import { checkRateLimit, type RateLimitProfile } from "../brvm/http.js";
 import type { RouteResult } from "../brvm/routes.js";
 import { getState } from "../brvm/store.js";
-import type { FeedSort, MarketIndexCode, PostSubject, VoteValue } from "../brvm/types.js";
+import type { FeedSort, MarketIndexCode, PostSubject, ReportReason, VoteValue } from "../brvm/types.js";
 import { getCommunity } from "./auth.js";
 import type { Database } from "./db.js";
+import {
+  addReport,
+  banMember,
+  dismissReports,
+  hideMessage,
+  readModeration,
+  restoreMessage,
+  unbanMember,
+  type ModerationTarget,
+} from "./moderation.js";
 import { castVote, FEED_PAGE_SIZE, createComment, createPost, deleteComment, deletePost, editComment, editPost, listPosts, readPost } from "./posts.js";
 import { ensureProfile } from "./profiles.js";
 import type { SessionUser } from "./session.js";
@@ -16,6 +26,10 @@ const COMMENT_MAX = 5_000;
 /** Database ids: positive integers that fit a bigint. */
 const ID_PATTERN = /^[1-9]\d{0,17}$/;
 const SUBJECT_PATTERN = /^[A-Z0-9]{2,8}$/;
+
+/** Reasons a member can give, as the database accepts them. */
+const REPORT_REASONS: readonly ReportReason[] = ["spam", "abuse", "misinformation", "personal_data", "other"];
+const REPORT_DETAILS_MAX = 1_000;
 
 /** Indices a post can be about, besides the stocks of the BRVM 30. */
 const INDEX_CODES: readonly MarketIndexCode[] = ["BRVM30", "BRVMC", "BRVMPR"];
@@ -73,8 +87,8 @@ async function findSubject(code: string): Promise<PostSubject | null> {
 }
 
 /**
- * Runs a write for a member: finds the profile, refuses a banned one, and counts the write against the
- * limit of the account, when there is one.
+ * Runs a write for a member, counted against the limit of the account. A banned member is refused, except
+ * to delete (`limit` null): everyone keeps the right to erase what they wrote.
  */
 async function asWriter(
   user: SessionUser,
@@ -88,7 +102,7 @@ async function asWriter(
     "SELECT id, banned_at IS NOT NULL AS is_banned FROM profiles WHERE user_id = $1",
     [user.id]
   );
-  if (!rows[0] || rows[0].is_banned) return failure(403, "Votre compte ne peut plus participer.");
+  if (!rows[0] || (rows[0].is_banned && limit)) return failure(403, "Votre compte ne peut plus participer.");
   if (limit && !(await checkRateLimit(limit, user.id))) return failure(429, "Vous allez trop vite. Réessayez un peu plus tard.");
   return write(community.db, rows[0].id);
 }
@@ -187,4 +201,51 @@ export async function vote(user: SessionUser, target: "post" | "comment", id: st
     if (score === "own") return failure(403, "Vous ne pouvez pas voter pour votre propre message.");
     return { status: 200, body: { success: true, score, myVote: value } };
   });
+}
+
+/** Reports a post or a comment of someone else to the operators. Reporting it again changes nothing. */
+export async function report(user: SessionUser, target: ModerationTarget, id: string, body: unknown): Promise<RouteResult> {
+  const reason = REPORT_REASONS.find((known) => known === textField(body, "reason"));
+  const details = textField(body, "details");
+  if (!reason) return failure(400, "Choisissez un motif.");
+  if ([...details].length > REPORT_DETAILS_MAX) return failure(400, "Les précisions ne doivent pas dépasser 1 000 caractères.");
+  const notFound = target === "post" ? POST_NOT_FOUND : COMMENT_NOT_FOUND;
+  if (!ID_PATTERN.test(id)) return failure(404, notFound);
+  return asWriter(user, "report", async (db, reporterId) => {
+    const result = await addReport(db, reporterId, target, id, reason, details || null);
+    if (result === "missing") return failure(404, notFound);
+    if (result === "own") return failure(403, "Vous pouvez modifier ou supprimer votre propre message.");
+    return { status: 200, body: { success: true } };
+  });
+}
+
+/** Returns the moderation lists to an operator. */
+export async function moderationLists(): Promise<RouteResult> {
+  const community = await getCommunity();
+  if (!community) return failure(503, NOT_AVAILABLE);
+  return { status: 200, body: { success: true, ...(await readModeration(community.db)) } };
+}
+
+/**
+ * Applies an operator decision, then returns the lists again: "hide", "restore" or "dismiss" a message
+ * (`target`, `id`), "ban" (`hideAll` to hide everything written) or "unban" a member (`handle`).
+ */
+export async function moderate(body: unknown): Promise<RouteResult> {
+  const community = await getCommunity();
+  if (!community) return failure(503, NOT_AVAILABLE);
+  const { db } = community;
+  const action = textField(body, "action");
+  let isDone: boolean;
+  if (action === "ban" || action === "unban") {
+    const handle = textField(body, "handle");
+    if (!handle) return failure(400, "Pseudo manquant.");
+    isDone = action === "ban" ? await banMember(db, handle, (body as { hideAll?: unknown }).hideAll === true) : await unbanMember(db, handle);
+  } else {
+    const apply = action === "hide" ? hideMessage : action === "restore" ? restoreMessage : action === "dismiss" ? dismissReports : null;
+    const target = textField(body, "target");
+    const id = textField(body, "id");
+    if (!apply || (target !== "post" && target !== "comment") || !ID_PATTERN.test(id)) return failure(400, "Action invalide.");
+    isDone = await apply(db, target, id);
+  }
+  return isDone ? moderationLists() : failure(404, "Rien à modifier : la liste a peut-être changé. Actualisez-la.");
 }

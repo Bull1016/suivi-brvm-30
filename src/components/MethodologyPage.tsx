@@ -1,9 +1,8 @@
 import React from "react";
-import { ArrowLeft } from "lucide-react";
-import { ThemeToggle } from "./ThemeToggle";
+import { InfoPage, type InfoTopic } from "./InfoPage";
 
 /** Content of the page: one entry per topic. */
-const TOPICS: { title: string; points: string[] }[] = [
+const TOPICS: InfoTopic[] = [
   {
     title: "Sources",
     points: [
@@ -79,33 +78,6 @@ const TOPICS: { title: string; points: string[] }[] = [
 ];
 
 /** Page /methodologie: sources, calculations and limits of the published figures. */
-export const MethodologyPage: React.FC = () => {
-  React.useEffect(() => {
-    document.title = "Méthodologie | Suivi BRVM 30";
-  }, []);
-  return (
-    <div className="min-h-screen bg-paper text-ink font-sans antialiased pb-12">
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 space-y-5">
-        <div className="flex items-center justify-between gap-2 font-mono text-xs">
-          <a href="/" className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline">
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            Retour au tableau
-          </a>
-          <ThemeToggle />
-        </div>
-        <h1 className="text-2xl font-black uppercase">Méthodologie</h1>
-        <p>D'où viennent les chiffres, comment ils sont calculés et ce qu'ils ne disent pas.</p>
-        {TOPICS.map((topic) => (
-          <section key={topic.title} className="bg-white border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] p-4 sm:p-5 space-y-2">
-            <h2 className="text-sm font-black uppercase tracking-wider">{topic.title}</h2>
-            <ul className="list-disc pl-5 space-y-2 text-sm leading-relaxed">
-              {topic.points.map((point) => (
-                <li key={point}>{point}</li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </main>
-    </div>
-  );
-};
+export const MethodologyPage: React.FC = () => (
+  <InfoPage title="Méthodologie" intro="D'où viennent les chiffres, comment ils sont calculés et ce qu'ils ne disent pas." topics={TOPICS} />
+);

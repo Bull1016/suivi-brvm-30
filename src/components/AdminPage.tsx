@@ -3,11 +3,12 @@ import { ArrowLeft, Check, ExternalLink, KeyRound } from "lucide-react";
 import type { BRVMResponse, PendingComposition, StockData } from "@/lib/brvm/types";
 import { diffComposition } from "./CompositionUpdateBanner";
 import { apiErrorMessage } from "../utils/api";
+import { AdminModeration } from "./admin/AdminModeration";
 import { AdminFundamentals } from "./admin/AdminFundamentals";
 
 /**
  * Operator page (/admin): reviews the composition candidate extracted from the official
- * avis and activates it, and enters the fundamental analysis data (plan phase 3), with the
+ * avis and activates it, moderates the community, and enters the fundamental analysis data (plan phase 3), with the
  * ADMIN_TOKEN. The token stays in the page state only and is never stored.
  */
 export const AdminPage: React.FC = () => {
@@ -158,6 +159,8 @@ export const AdminPage: React.FC = () => {
             {message.text}
           </p>
         )}
+
+        <AdminModeration token={token} />
 
         {!isLoading && !loadError && <AdminFundamentals stocks={stocks} token={token} />}
       </main>

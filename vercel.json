@@ -93,6 +93,22 @@
       "destination": "/api/community/forum?resource=comment-vote&id=:id"
     },
     {
+      "source": "/api/community/posts/:id/report",
+      "destination": "/api/community/forum?resource=post-report&id=:id"
+    },
+    {
+      "source": "/api/community/comments/:id/report",
+      "destination": "/api/community/forum?resource=comment-report&id=:id"
+    },
+    {
+      "source": "/api/community/moderation",
+      "destination": "/api/community/forum?resource=moderation"
+    },
+    {
+      "source": "/confidentialite",
+      "destination": "/index.html"
+    },
+    {
       "source": "/communaute",
       "destination": "/index.html"
     },

@@ -31,11 +31,14 @@ import {
 } from "../community/accounts.js";
 import {
   feed,
+  moderate,
+  moderationLists,
   postPage,
   publishComment,
   publishPost,
   removeComment,
   removePost,
+  report,
   updateComment,
   updatePost,
   vote,
@@ -111,6 +114,9 @@ const SIGN_IN_RATE_LIMIT: RouteRateLimit = {
 
 /** Rate limit of the profile changes. */
 const PROFILE_RATE_LIMIT: RouteRateLimit = { profile: "profile", message: "Trop de requêtes. Réessayez dans quelques minutes." };
+
+/** Rate limit of the community writes, on top of the limits of each account. */
+const COMMUNITY_RATE_LIMIT: RouteRateLimit = { profile: "community", message: "Trop de requêtes depuis cette connexion. Réessayez dans quelques minutes." };
 
 /** Returns the member of a "user" route; the adapter answered 401 before when there is none. */
 function member(ctx: RouteContext): SessionUser {
@@ -351,6 +357,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/posts",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de la publication.",
     readsBody: true,
     handle: async (ctx) => publishPost(member(ctx), ctx.body),
@@ -366,6 +373,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/posts/:id",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de la modification.",
     readsBody: true,
     handle: async (ctx) => updatePost(member(ctx), ctx.params.id ?? "", ctx.body),
@@ -374,6 +382,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/posts/:id/delete",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de la suppression.",
     handle: async (ctx) => removePost(member(ctx), ctx.params.id ?? ""),
   },
@@ -381,6 +390,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/posts/:id/comments",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de l'envoi du commentaire.",
     readsBody: true,
     handle: async (ctx) => publishComment(member(ctx), ctx.params.id ?? "", ctx.body),
@@ -389,6 +399,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/comments/:id",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de la modification.",
     readsBody: true,
     handle: async (ctx) => updateComment(member(ctx), ctx.params.id ?? "", ctx.body),
@@ -397,6 +408,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/comments/:id/delete",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors de la suppression.",
     handle: async (ctx) => removeComment(member(ctx), ctx.params.id ?? ""),
   },
@@ -404,6 +416,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/posts/:id/vote",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors du vote.",
     readsBody: true,
     handle: async (ctx) => vote(member(ctx), "post", ctx.params.id ?? "", ctx.body),
@@ -412,9 +425,46 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: "POST",
     path: "/api/community/comments/:id/vote",
     auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
     errorMessage: "Erreur lors du vote.",
     readsBody: true,
     handle: async (ctx) => vote(member(ctx), "comment", ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/posts/:id/report",
+    auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
+    errorMessage: "Erreur lors du signalement.",
+    readsBody: true,
+    handle: async (ctx) => report(member(ctx), "post", ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/comments/:id/report",
+    auth: "user",
+    rateLimit: COMMUNITY_RATE_LIMIT,
+    errorMessage: "Erreur lors du signalement.",
+    readsBody: true,
+    handle: async (ctx) => report(member(ctx), "comment", ctx.params.id ?? "", ctx.body),
+  },
+  {
+    // Operator page: reported and hidden messages, banned members (community plan, lot 4).
+    method: "GET",
+    path: "/api/community/moderation",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Impossible de charger la modération.",
+    handle: () => moderationLists(),
+  },
+  {
+    method: "POST",
+    path: "/api/community/moderation",
+    auth: "admin",
+    rateLimit: ADMIN_RATE_LIMIT,
+    errorMessage: "Erreur lors de la modération.",
+    readsBody: true,
+    handle: ({ body }) => moderate(body),
   },
 ];
 
@@ -451,6 +501,9 @@ export const VERCEL_GROUPS: Readonly<Record<string, Readonly<Record<string, stri
     "comment-delete": "/api/community/comments/:id/delete",
     "post-vote": "/api/community/posts/:id/vote",
     "comment-vote": "/api/community/comments/:id/vote",
+    "post-report": "/api/community/posts/:id/report",
+    "comment-report": "/api/community/comments/:id/report",
+    moderation: "/api/community/moderation",
   },
 };
 

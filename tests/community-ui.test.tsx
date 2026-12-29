@@ -5,6 +5,7 @@ import { CommunityFeed } from "../src/components/community/CommunityFeed";
 import MarkdownText from "../src/components/community/MarkdownText";
 import { HomeDiscussions } from "../src/components/community/PostPreview";
 import { PostPage } from "../src/components/community/PostPage";
+import { AdminModeration } from "../src/components/admin/AdminModeration";
 import { NavigationTabs } from "../src/components/NavigationTabs";
 import { useAccount } from "../src/hooks/useAccount";
 import { plainExcerpt, subjectPrice } from "../src/utils/community";
@@ -56,6 +57,8 @@ afterEach(() => {
 describe("Community addresses", () => {
   it("resolves the feed and a post", () => {
     expect(resolveRoute("/communaute/")).toEqual({ page: "community" });
+    expect(resolveRoute("/communaute/regles/")).toEqual({ page: "rules" });
+    expect(resolveRoute("/confidentialite")).toEqual({ page: "privacy" });
     expect(resolveRoute(postUrl("42"))).toEqual({ page: "post", id: "42" });
     const url = communityUrl({ subject: "SNTS", isWriting: true });
     expect(url).toBe("/communaute?titre=SNTS&publier=1");
@@ -230,8 +233,52 @@ describe("PostPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Se connecter pour répondre" }));
     expect(screen.getByRole("dialog", { name: "Se connecter" })).toBeTruthy();
     const list = within(await screen.findByRole("list"));
-    expect(list.queryAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Voter pour", "Voter contre"]);
+    expect(list.queryAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Voter pour", "Voter contre", `Signaler le message de ${AUTHOR.handle}`]);
     await act(async () => undefined);
+  });
+});
+
+describe("Moderation", () => {
+  it("reports a message with a reason, and keeps the form when it fails", async () => {
+    setPost({});
+    render(<PostPage id="7" />);
+    fireEvent.click(await screen.findByRole("button", { name: `Signaler le message de ${AUTHOR.handle}` }));
+    fireEvent.change(await screen.findByLabelText("Motif du signalement"), { target: { value: "misinformation" } });
+    type(/Précisions/, "Chiffre inventé");
+    replies["POST /api/community/posts/7/report"] = { status: 429, body: { success: false, message: "Vous allez trop vite." } };
+    click("Envoyer le signalement");
+    expect(await screen.findByText("Vous allez trop vite.")).toBeTruthy();
+    delete replies["POST /api/community/posts/7/report"];
+    click("Envoyer le signalement");
+    expect(await screen.findByText("Signalé")).toBeTruthy();
+    expect(posted("/api/community/posts/7/report").at(-1)).toEqual({ reason: "misinformation", details: "Chiffre inventé" });
+  });
+
+  it("lets the operator hide a message and ban its author", async () => {
+    const item = {
+      target: "comment", id: "4", postId: "7", title: null, text: "<b>Gagnez</b> vite", createdAt: base.createdAt, isHidden: false,
+      author: { handle: AUTHOR.handle, isBanned: false, isGone: false }, reports: [{ reason: "spam", details: "Arnaque" }],
+    };
+    const url = "/api/community/moderation";
+    const empty = { success: true, reported: [], reportedTotal: 0, hidden: [], banned: [] };
+    replies[`GET ${url}`] = { body: { ...empty, reported: [item], reportedTotal: 1 } };
+    replies[`POST ${url}`] = { body: { ...empty, reported: [item], reportedTotal: 1 } };
+    render(<AdminModeration token="secret" />);
+    click("Charger les signalements");
+    expect(await screen.findByText("<b>Gagnez</b> vite")).toBeTruthy();
+    expect(screen.getByText("Publicité ou arnaque : Arnaque")).toBeTruthy();
+    expect((fetchMock.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBe("Bearer secret");
+    click("Bloquer le membre");
+    fireEvent.click(screen.getByLabelText("Masquer aussi tous ses messages"));
+    click("Confirmer le blocage");
+    expect(await screen.findByText("Décision enregistrée.")).toBeTruthy();
+    replies[`POST ${url}`] = { body: empty };
+    click("Masquer");
+    expect(await screen.findByText("Aucun signalement en attente.")).toBeTruthy();
+    expect(posted(url)).toEqual([
+      { action: "ban", handle: AUTHOR.handle, hideAll: true },
+      { action: "hide", target: "comment", id: "4" },
+    ]);
   });
 });
 

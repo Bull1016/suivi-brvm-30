@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CommentItem, FeedResponse, FeedSort, PostDetail, PostResponse, PostSummary, VoteResponse, VoteValue } from "@/lib/brvm/types";
+import type { CommentItem, FeedResponse, FeedSort, PostDetail, PostResponse, PostSummary, ReportReason, VoteResponse, VoteValue } from "@/lib/brvm/types";
 import { isAbortError } from "../utils/abort";
 import { apiErrorMessage } from "../utils/api";
 import { postJson } from "./useAccount";
@@ -91,7 +91,7 @@ export async function publishPost(fields: { title: string; body: string; subject
   return (await postJson(`${COMMUNITY_API}/posts`, fields)).error;
 }
 
-/** What can be voted for. */
+/** What can be voted for or reported. */
 export type VoteTarget = "posts" | "comments";
 
 /** Sends a vote, 0 to remove it; `result` is null when it failed. */
@@ -99,6 +99,11 @@ export async function castVote(target: VoteTarget, id: string, value: VoteValue)
   const { data, error } = await postJson<VoteResponse>(`${COMMUNITY_API}/${target}/${encodeURIComponent(id)}/vote`, { value });
   const isKnown = !error && data.score !== undefined && data.myVote !== undefined;
   return { error, result: isKnown ? { score: data.score!, myVote: data.myVote! } : null };
+}
+
+/** Reports a message to the operators. */
+export async function reportMessage(target: VoteTarget, id: string, reason: ReportReason, details: string) {
+  return (await postJson(`${COMMUNITY_API}/${target}/${encodeURIComponent(id)}/report`, { reason, details })).error;
 }
 
 /** One post with its comments, and the actions of the reader. Read again when `viewer`, the signed-in member, changes. */

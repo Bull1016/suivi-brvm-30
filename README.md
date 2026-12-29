@@ -135,7 +135,15 @@ Onglet « Communauté » de l'accueil (`/communaute`) et page de chaque publicat
 - **Réponses** : imbriquées, 5 000 caractères, 1 000 au plus par publication.
 - **Suppression par l'auteur** : le texte est effacé de la base ; l'emplacement ne reste affiché que s'il porte encore des réponses visibles.
 - **Texte des membres** : ni HTML brut ni image distante (affichée comme un lien) ; liens en `nofollow ugc`.
-- **Limites par compte** : 10 publications par heure ; 30 réponses et modifications par quart d'heure ; 100 votes par quart d'heure.
+- **Limites par compte** : 10 publications par heure ; 30 réponses et modifications par quart d'heure ; 100 votes par quart d'heure ; 20 signalements par heure. S'y ajoute une limite par adresse IP : 200 écritures par quart d'heure, tous comptes confondus.
+
+#### Modération
+
+- **Signalement** : « Signaler » sous chaque message des autres, avec un motif ; un seul par compte et par message. L'auteur ne sait pas qui l'a signalé, et `/admin` ne le montre pas non plus.
+- **`/admin`, « Modération de la communauté »** (jeton `ADMIN_TOKEN`) : masquer ou rétablir un message, classer un signalement sans suite, bloquer ou débloquer un membre, avec ou sans masquage de tous ses messages. Débloquer un membre ne rétablit pas ses messages.
+- **Message masqué** : invisible pour tous, auteur compris ; son texte reste dans la base. **Membre bloqué** : il ne peut plus publier, modifier, voter ni signaler, mais peut encore supprimer ses messages visibles et son compte.
+- **Limite connue** : un membre bloqué peut supprimer son compte et en créer un autre avec la même adresse.
+- **Pages** : règles (`/communaute/regles`) et confidentialité (`/confidentialite`), à tenir à jour quand une donnée conservée ou un service change.
 
 Les routes `/api/community/posts*` et `/api/community/comments*` partagent la fonction `api/community/forum.ts`, la 12ᵉ et dernière permise : une nouvelle route doit rejoindre un groupe existant.
 

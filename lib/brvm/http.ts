@@ -57,6 +57,10 @@ export const RATE_LIMIT_PROFILES = {
   comment: { maxRequests: 30, windowMs: 15 * 60_000, window: "15 m" },
   /** Votes of one member (key: account id). */
   vote: { maxRequests: 100, windowMs: 15 * 60_000, window: "15 m" },
+  /** Messages reported by one member (key: account id). */
+  report: { maxRequests: 20, windowMs: 60 * 60_000, window: "1 h" },
+  /** Every community write of one caller, against many accounts; mobile operators share one IP between many people. */
+  community: { maxRequests: 200, windowMs: 15 * 60_000, window: "15 m" },
   /** Handle change and account deletion. */
   profile: { maxRequests: 20, windowMs: 15 * 60_000, window: "15 m" },
 } as const satisfies Record<string, RateLimitConfig>;

@@ -666,3 +666,37 @@ export interface PostResponse {
   post: PostDetail;
   comments: CommentItem[];
 }
+
+/** Reason of a report. */
+export type ReportReason = "spam" | "abuse" | "misinformation" | "personal_data" | "other";
+
+/** Post or comment as an operator sees it, with its open reports. */
+export interface ModerationItem {
+  target: "post" | "comment";
+  id: string;
+  /** Post to open: itself, or the one the comment belongs to. */
+  postId: string;
+  /** null for a comment. */
+  title: string | null;
+  /** Start of the Markdown text. */
+  text: string;
+  createdAt: string;
+  isHidden: boolean;
+  author: { handle: string; isBanned: boolean; /** Account deleted. */ isGone: boolean };
+  reports: { reason: ReportReason; details: string | null }[];
+}
+
+/** Moderation lists of the operator page. */
+export interface ModerationState {
+  reported: ModerationItem[];
+  /** Messages with open reports, beyond those listed. */
+  reportedTotal: number;
+  hidden: ModerationItem[];
+  /** Handles of the banned members. */
+  banned: string[];
+}
+
+/** Response of GET and POST /api/community/moderation. */
+export interface ModerationResponse extends ModerationState {
+  success: true;
+}

@@ -4,7 +4,7 @@ import path from "path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { toVercelGroupHandler, type AdapterRequest } from "../lib/brvm/adapters";
-import type { CommentItem, FeedResponse, PostResponse } from "../lib/brvm/types";
+import type { CommentItem, FeedResponse, ModerationResponse, PostResponse } from "../lib/brvm/types";
 import { FEED_PAGE_SIZE, orderThread } from "../lib/community/posts";
 import { deleteAccount } from "../lib/community/profiles";
 
@@ -102,7 +102,7 @@ describe("Access", () => {
     expect((await page(id)).post.title).toBe("Un titre correct");
     const writes: [string, Record<string, string>][] = [
       ["posts", {}], ["post", { id }], ["post-delete", { id }], ["post-comments", { id }], ["comment", { id }], ["comment-delete", { id }],
-      ["post-vote", { id }], ["comment-vote", { id }],
+      ["post-vote", { id }], ["comment-vote", { id }], ["post-report", { id }], ["comment-report", { id }],
     ];
     const other = await member();
     for (const [resource, query] of writes) {
@@ -112,12 +112,15 @@ describe("Access", () => {
     expect((await page(id)).comments).toEqual([]);
   });
 
-  it("refuses a banned member", async () => {
+  it("refuses a banned member, who can still erase what they wrote", async () => {
     const user = await member();
     const id = await publish(user);
     await db.query("UPDATE profiles SET banned_at = now() WHERE user_id = $1", [user]);
     expect((await call(user, "POST", "posts", {}, { title: "Un titre correct" })).status).toBe(403);
     expect((await call(user, "POST", "post-comments", { id }, { body: "x" })).status).toBe(403);
+    expect((await call(user, "POST", "post-vote", { id }, { value: 1 })).status).toBe(403);
+    expect((await call(user, "POST", "post-report", { id }, { reason: "spam" })).status).toBe(403);
+    expect((await call(user, "POST", "post-delete", { id })).status).toBe(200);
   });
 });
 
@@ -282,6 +285,109 @@ describe("Votes", () => {
     expect(read).toEqual(expected);
     const malformed: Record<string, string>[] = [{ sort: "id; DROP" }, { limit: "0" }, { limit: "21" }, { limit: "x" }];
     for (const query of malformed) expect((await call(null, "GET", "posts", query)).status).toBe(400);
+  });
+});
+
+describe("Moderation", () => {
+  const report = (user: string, resource: string, id: string, body: object = { reason: "spam" }) => call(user, "POST", resource, { id }, body);
+
+  /** Calls the operator route, with the right token unless told otherwise. */
+  async function operator(body?: object, token = "admin-token") {
+    vi.stubEnv("ADMIN_TOKEN", "admin-token");
+    const reply = { status: 0, body: {} as ModerationResponse };
+    const res = {
+      status: (code: number) => ((reply.status = code), res),
+      json: (value: unknown) => (reply.body = value as ModerationResponse),
+      setHeader: () => undefined,
+    };
+    const headers = { host: "suivi.example", "x-vercel-forwarded-for": "203.0.113.2", authorization: `Bearer ${token}` };
+    await handler({ method: body ? "POST" : "GET", headers, body, query: { resource: "moderation" } }, res);
+    return reply;
+  }
+
+  it("records one report per member, on the visible messages of others", async () => {
+    const [author, reader] = [await member(), await member()];
+    const id = await publish(author);
+    const answer = await comment(author, id, "Réponse");
+    expect((await report(author, "post-report", id)).status).toBe(403);
+    expect((await report(reader, "post-report", id, { reason: "ennui" })).status).toBe(400);
+    expect((await report(reader, "post-report", id, { reason: "other", details: "x".repeat(1_001) })).status).toBe(400);
+    expect((await report(reader, "post-report", "x")).status).toBe(404);
+    expect((await report(reader, "comment-report", "999999")).status).toBe(404);
+    for (const details of ["Premier", "Second"]) expect((await report(reader, "post-report", id, { reason: "spam", details })).status).toBe(200);
+    expect((await report(reader, "comment-report", answer, { reason: "abuse" })).status).toBe(200);
+
+    const { body } = await operator();
+    expect(body.reportedTotal).toBe(2);
+    expect(body.reported.map((m) => [m.target, m.id, m.postId, m.reports])).toEqual([
+      ["post", id, id, [{ reason: "spam", details: "Premier" }]],
+      ["comment", answer, id, [{ reason: "abuse", details: null }]],
+    ]);
+    // Neither account is named: only the public handle of the author.
+    expect(JSON.stringify(body)).not.toMatch(/user-\d|test\.invalid/);
+  });
+
+  it("is reserved to the operator token", async () => {
+    const id = await publish(await member());
+    expect((await operator(undefined, "wrong")).status).toBe(401);
+    expect((await operator({ action: "hide", target: "post", id }, "wrong")).status).toBe(401);
+    expect((await call(await member(), "GET", "moderation")).status).toBe(401);
+    expect((await page(id)).post).toBeTruthy();
+  });
+
+  it("hides a message from everyone, then shows it again", async () => {
+    const [author, reader] = [await member(), await member()];
+    const id = await publish(author);
+    const answer = await comment(reader, id, "Réponse");
+    await report(reader, "post-report", id);
+    const hidden = await operator({ action: "hide", target: "post", id });
+    expect(hidden.body).toMatchObject({ reported: [], reportedTotal: 0, hidden: [{ target: "post", id, isHidden: true }] });
+    expect((await call(author, "GET", "post", { id })).status).toBe(404);
+    expect((await feed()).posts).toEqual([]);
+    expect((await operator({ action: "restore", target: "post", id })).body.hidden).toEqual([]);
+    expect((await feed()).posts).toHaveLength(1);
+
+    await operator({ action: "hide", target: "comment", id: answer });
+    expect((await page(id)).comments).toEqual([]);
+    expect((await page(id)).post.commentCount).toBe(0);
+  });
+
+  it("closes the reports of a message that stays visible", async () => {
+    const [author, reader] = [await member(), await member()];
+    const id = await publish(author);
+    await report(reader, "post-report", id);
+    expect((await operator({ action: "dismiss", target: "post", id })).body.reported).toEqual([]);
+    expect((await operator({ action: "dismiss", target: "post", id })).status).toBe(404);
+    expect((await feed()).posts).toHaveLength(1);
+  });
+
+  it("bans a member, with or without their messages", async () => {
+    const [author, other] = [await member(), await member()];
+    const id = await publish(author);
+    const kept = await publish(other);
+    await comment(author, kept, "Réponse");
+    await report(other, "post-report", id);
+    const handle = (await page(id)).post.author!.handle;
+    const banned = await operator({ action: "ban", handle });
+    expect(banned.body).toMatchObject({ banned: [handle], reportedTotal: 1, hidden: [] });
+    expect((await call(author, "POST", "posts", {}, { title: "Un titre correct" })).status).toBe(403);
+    expect((await feed()).posts).toHaveLength(2);
+
+    const erased = await operator({ action: "ban", handle, hideAll: true });
+    expect(erased.body.hidden).toHaveLength(2);
+    expect(erased.body.reportedTotal).toBe(0);
+    expect((await feed()).posts.map((p) => p.id)).toEqual([kept]);
+    expect((await page(kept)).comments).toEqual([]);
+
+    expect((await operator({ action: "unban", handle })).body.banned).toEqual([]);
+    expect((await call(author, "POST", "posts", {}, { title: "Un titre correct" })).status).toBe(201);
+    expect((await operator({ action: "unban", handle })).status).toBe(404);
+  });
+
+  it("refuses an unknown decision", async () => {
+    for (const body of [{}, { action: "hide", target: "profile", id: "1" }, { action: "hide", target: "post", id: "1 OR 1=1" }, { action: "ban" }, { action: "erase", target: "post", id: "1" }]) {
+      expect((await operator(body)).status).toBe(400);
+    }
   });
 });
 

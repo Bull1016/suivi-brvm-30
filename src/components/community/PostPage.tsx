@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { useAccount } from "../../hooks/useAccount";
 import { usePost } from "../../hooks/useCommunity";
 import { useStatusMessage } from "../../hooks/useStatusMessage";
-import { COMMUNITY_PATH } from "../../utils/route";
+import { COMMUNITY_PATH, RULES_PATH } from "../../utils/route";
 import { AccountMenu } from "../account/AccountMenu";
 import { FormError, LINK_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../account/controls";
 import { StatusBanner } from "../StatusBanner";
@@ -11,6 +11,7 @@ import { ThemeToggle } from "../ThemeToggle";
 import { Byline, SubjectBadge } from "./Byline";
 import { COMMENT_MAX, CommentThread } from "./CommentThread";
 import { DeleteButton } from "./DeleteButton";
+import { ReportButton } from "./ReportButton";
 import { TextForm } from "./TextForm";
 import { VoteControl } from "./VoteControl";
 
@@ -26,6 +27,7 @@ export const PostPage: React.FC<{ id: string }> = ({ id }) => {
   const { data, error, isMissing, ...actions } = usePost(id, profile?.handle ?? null);
   const [isEditing, setIsEditing] = React.useState(false);
   const post = data?.post;
+  const canReport = account.status?.isOpen === true;
   const isDeleted = post?.body === null;
 
   React.useEffect(() => {
@@ -99,17 +101,27 @@ export const PostPage: React.FC<{ id: string }> = ({ id }) => {
                     onSignIn={account.openDialog}
                     showStatus={showStatus}
                   />
+                  {!post.isMine && canReport && (
+                    <ReportButton target="posts" id={post.id} author={post.author?.handle ?? null} isMember={profile !== null} onSignIn={account.openDialog} showStatus={showStatus} />
+                  )}
                   {post.isMine && (
                     <>
-                  <button type="button" className={LINK_BUTTON} onClick={() => setIsEditing(true)}>
-                    Modifier
-                  </button>
-                  <DeleteButton question="Supprimer cette publication ? Les réponses resteront." onDelete={actions.deletePost} />
+                      <button type="button" className={LINK_BUTTON} onClick={() => setIsEditing(true)}>
+                        Modifier
+                      </button>
+                      <DeleteButton question="Supprimer cette publication ? Les réponses resteront." onDelete={actions.deletePost} />
                     </>
                   )}
                 </div>
               )}
             </article>
+
+            <p className="text-xs text-ink/70">
+              Les messages n'engagent que leurs auteurs et ne constituent pas un conseil en investissement.{" "}
+              <a href={RULES_PATH} className="underline hover:no-underline">
+                Règles de la communauté
+              </a>
+            </p>
 
             <section aria-labelledby="replies-title" className={`${CARD} space-y-4`}>
               <h2 id="replies-title" className="text-sm font-black uppercase tracking-wider">
@@ -130,6 +142,7 @@ export const PostPage: React.FC<{ id: string }> = ({ id }) => {
                   comments={data.comments}
                   canReply={profile !== null && !isDeleted}
                   canVote={!isDeleted}
+                  canReport={canReport}
                   isMember={profile !== null}
                   onSignIn={account.openDialog}
                   showStatus={showStatus}

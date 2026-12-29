@@ -38,11 +38,11 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels, médianes et position de chaque ratio) |
-| `lib/community/` | Espace Communauté (en cours) : `config` (variables ; null = connexion fermée), `auth` (Better Auth, chargé à la demande), `session`, `accounts` (cas d'usage), `profiles` (pseudo anonyme), `email` (Resend), `forum` (publications, réponses et votes : cas d'usage), `posts` (leur SQL) |
+| `lib/community/` | Espace Communauté (en cours) : `config` (variables ; null = connexion fermée), `auth` (Better Auth, chargé à la demande), `session`, `accounts` (cas d'usage), `profiles` (pseudo anonyme), `email` (Resend), `forum` (publications, réponses et votes : cas d'usage), `posts` (leur SQL), `moderation` (signalements, masquage, blocage : SQL) |
 | `db/migrations/` | Schéma Postgres de la communauté ; ne jamais modifier une migration déjà appliquée, en ajouter une |
 | `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts`, `api/community/account.ts` et `api/community/forum.ts` regroupent plusieurs routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`) ; la limite de 12 fonctions est atteinte : ajouter à un groupe existant |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
-| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/communaute` (onglet de l'accueil), `/communaute/<id>`, `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
+| `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/communaute` (onglet de l'accueil), `/communaute/<id>`, `/communaute/regles`, `/confidentialite`, `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |
 | `data/stocks_cache.json` | État de départ (seed) |
 | `tests/` | Vitest ; `tests/fixtures/` = pages HTML réelles réduites |
@@ -119,7 +119,7 @@ l'analyse des BOC renvoie un message « non configurée » (502).
   - `ADMIN_TOKEN` : confirmation d'une composition (page `/admin`, `POST /api/brvm30/confirm-composition`)
     et saisie de l'analyse fondamentale (`POST /api/brvm30/fundamentals/:symbol`,
     `POST /api/brvm30/corporate-actions`, `GET /api/brvm30/audit/:symbol`,
-    `GET|POST /api/brvm30/qualitative/:symbol`, rate limit `admin` ; génération IA : profil `qualitative`).
+    `GET|POST /api/brvm30/qualitative/:symbol`, `GET|POST /api/community/moderation`, rate limit `admin` ; génération IA : profil `qualitative`).
   Comparaison à temps constant (`bearerMatches` dans `http.ts`) et rate limit `confirm` (5 / 15 min).
 - **Comptes des membres** : ne jamais exposer le handler de Better Auth (il renvoie e-mail et jeton de session) ;
   passer par `lib/community/accounts.ts`. Aucune réponse d'API ne contient l'e-mail, l'identité Google ou l'id du compte.
