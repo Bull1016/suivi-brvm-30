@@ -55,6 +55,8 @@ export const RATE_LIMIT_PROFILES = {
   publish: { maxRequests: 10, windowMs: 60 * 60_000, window: "1 h" },
   /** Comments and edits of one member (key: account id). */
   comment: { maxRequests: 30, windowMs: 15 * 60_000, window: "15 m" },
+  /** Votes of one member (key: account id). */
+  vote: { maxRequests: 100, windowMs: 15 * 60_000, window: "15 m" },
   /** Handle change and account deletion. */
   profile: { maxRequests: 20, windowMs: 15 * 60_000, window: "15 m" },
 } as const satisfies Record<string, RateLimitConfig>;

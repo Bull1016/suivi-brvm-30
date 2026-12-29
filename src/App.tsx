@@ -15,7 +15,7 @@ import { useComparison } from "./hooks/useComparison";
 import { useFavorites } from "./hooks/useFavorites";
 import { useMarketFundamentals } from "./hooks/useMarketFundamentals";
 import { useRatioFilters } from "./hooks/useRatioFilters";
-import { COMMUNITY_PATH, METHODOLOGY_PATH } from "./utils/route";
+import { COMMUNITY_PATH, METHODOLOGY_PATH, withCommunitySubject } from "./utils/route";
 import { ratioCoverage, ratioNote } from "./utils/ratioFilters";
 import { ComparisonBar } from "./components/ComparisonBar";
 import { ComparisonPanel } from "./components/ComparisonPanel";
@@ -27,6 +27,7 @@ import { Header } from "./components/Header";
 import { AccountMenu } from "./components/account/AccountMenu";
 import { NavigationTabs, TabType } from "./components/NavigationTabs";
 import { CommunityFeed } from "./components/community/CommunityFeed";
+import { HomeDiscussions } from "./components/community/PostPreview";
 import { BentoMetrics } from "./components/BentoMetrics";
 import { SectorVariations } from "./components/SectorVariations";
 import { MarketMovers } from "./components/MarketMovers";
@@ -58,7 +59,8 @@ export default function App({ initialTab = "STOCKS" }: { initialTab?: TabType })
   // The community has its own address, so that it can be linked and a Google sign-in comes back to it.
   const changeTab = useCallback((tab: TabType) => {
     setActiveTab(tab);
-    window.history.replaceState(window.history.state, "", `${tab === "COMMUNITY" ? COMMUNITY_PATH : "/"}${window.location.search}`);
+    const { search } = window.location;
+    window.history.replaceState(window.history.state, "", tab === "COMMUNITY" ? `${COMMUNITY_PATH}${search}` : `/${withCommunitySubject(search, "")}`);
   }, []);
   useEffect(() => {
     const followAddress = () => {
@@ -187,6 +189,9 @@ export default function App({ initialTab = "STOCKS" }: { initialTab?: TabType })
 
             {/* Rises, falls and best yields of the session */}
             <MarketMovers stocks={filters.processedStocks} onSelectStock={selectStock} />
+
+            {/* Most popular posts; read again each time the tab comes back */}
+            {activeTab === "STOCKS" && account.status?.isOpen && <HomeDiscussions />}
 
             {/* Search + filters toolbar */}
             <StockFilters

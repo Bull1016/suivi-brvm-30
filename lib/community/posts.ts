@@ -1,4 +1,4 @@
-import type { CommentItem, MemberAuthor, PostDetail, PostSubject, PostSummary } from "../brvm/types.js";
+import type { CommentItem, FeedSort, MemberAuthor, PostDetail, PostSubject, PostSummary, VoteValue } from "../brvm/types.js";
 import type { Database } from "./db.js";
 
 /** Posts returned per page of the feed. */
@@ -14,8 +14,12 @@ const EXCERPT_LENGTH = 280;
 const ERASED_TITLE = "[supprimée]";
 const ERASED_BODY = "[supprimé]";
 
+/** Seconds of age that ten times more votes make up for in the "popular" order: two days. */
+const POPULAR_DECAY_SECONDS = 172_800;
+
 type AuthorRow = { handle: string; avatar_seed: string; is_gone: boolean; is_mine: boolean };
-type PostRow = AuthorRow & {
+type VoteRow = { score: number; my_vote: VoteValue };
+type PostRow = AuthorRow & VoteRow & {
   id: string;
   title: string;
   text: string;
@@ -26,7 +30,7 @@ type PostRow = AuthorRow & {
   edited_at: Date | string | null;
   comment_count: number;
 };
-type CommentRow = AuthorRow & {
+type CommentRow = AuthorRow & VoteRow & {
   id: string;
   parent_id: string | null;
   body: string;
@@ -38,8 +42,27 @@ type CommentRow = AuthorRow & {
 /** Author columns; `$1` is the account of the reader, null when signed out. The account id itself is never selected. */
 const AUTHOR_COLUMNS = "a.handle, a.avatar_seed, a.user_id IS NULL AS is_gone, coalesce(a.user_id = $1::text, false) AS is_mine";
 
+/** Sum of the votes on a post (`p`) or a comment (`c`). */
+const scoreOf = (target: "p" | "c") =>
+  `(SELECT coalesce(sum(v.value), 0)::int FROM votes v WHERE v.${target === "p" ? "post_id" : "comment_id"} = ${target}.id)`;
+
+/** Score, and vote of the reader (`$1`). */
+const voteColumns = (target: "p" | "c") => `${scoreOf(target)} AS score,
+  coalesce((SELECT v.value::int FROM votes v JOIN profiles me ON me.id = v.voter_id
+    WHERE v.${target === "p" ? "post_id" : "comment_id"} = ${target}.id AND me.user_id = $1::text), 0) AS my_vote`;
+
+/**
+ * Sort key of a post. "popular" adds the magnitude of the score, from the first vote on, to the date, so that a post keeps its key
+ * as time goes by: a page asked for later still follows the previous one.
+ */
+const SORT_KEYS: Record<FeedSort, string> = {
+  recent: "p.created_at",
+  popular: `(SELECT sign(s.score) * log((abs(s.score) + 1)::numeric) + extract(epoch FROM p.created_at) / ${POPULAR_DECAY_SECONDS}
+    FROM (SELECT ${scoreOf("p")} AS score) s)`,
+};
+
 /** Post columns, with ids and amounts in the same type for every driver. */
-const POST_COLUMNS = `p.id::text, p.title, p.subject_code, p.subject_price::float8, p.subject_price_date::text, p.created_at, p.edited_at, ${AUTHOR_COLUMNS},
+const POST_COLUMNS = `p.id::text, p.title, p.subject_code, p.subject_price::float8, p.subject_price_date::text, p.created_at, p.edited_at, ${AUTHOR_COLUMNS}, ${voteColumns("p")},
   (SELECT count(*)::int FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.hidden_at IS NULL) AS comment_count`;
 
 const VISIBLE_POST = "p.deleted_at IS NULL AND p.hidden_at IS NULL";
@@ -65,28 +88,31 @@ function toPost(row: PostRow) {
     createdAt: iso(row.created_at)!,
     editedAt: iso(row.edited_at),
     commentCount: row.comment_count,
+    score: row.score,
+    myVote: row.my_vote,
   };
 }
 
-/** Reads one page of the feed, newest first, after the post `cursor` and for one subject when given. */
+/** Reads one page of the feed, after the post `cursor` and for one subject when given. */
 export async function listPosts(
   db: Database,
   viewer: string | null,
-  { subject, cursor }: { subject: string | null; cursor: string | null }
+  { subject, cursor, sort, limit }: { subject: string | null; cursor: string | null; sort: FeedSort; limit: number }
 ): Promise<{ posts: PostSummary[]; nextCursor: string | null }> {
+  const key = SORT_KEYS[sort];
   const { rows } = await db.query<PostRow>(
     `SELECT ${POST_COLUMNS}, left(p.body, ${EXCERPT_LENGTH}) AS text
        FROM posts p JOIN profiles a ON a.id = p.author_id
       WHERE ${VISIBLE_POST}
         AND ($2::text IS NULL OR p.subject_code = $2)
-        AND ($3::bigint IS NULL OR (p.created_at, p.id) < (SELECT created_at, id FROM posts WHERE id = $3))
-      ORDER BY p.created_at DESC, p.id DESC LIMIT ${FEED_PAGE_SIZE + 1}`,
+        AND ($3::bigint IS NULL OR (${key}, p.id) < (SELECT ${key}, p.id FROM posts p WHERE p.id = $3))
+      ORDER BY ${key} DESC, p.id DESC LIMIT ${limit + 1}`,
     [viewer, subject, cursor]
   );
-  const page = rows.slice(0, FEED_PAGE_SIZE);
+  const page = rows.slice(0, limit);
   return {
     posts: page.map((row) => ({ ...toPost(row), excerpt: row.text })),
-    nextCursor: rows.length > FEED_PAGE_SIZE ? page[page.length - 1].id : null,
+    nextCursor: rows.length > limit ? page[page.length - 1].id : null,
   };
 }
 
@@ -118,6 +144,8 @@ export function orderThread(rows: readonly CommentRow[]): CommentItem[] {
       isMine: row.is_visible && row.is_mine,
       createdAt: iso(row.created_at)!,
       editedAt: row.is_visible ? iso(row.edited_at) : null,
+      score: row.is_visible ? row.score : 0,
+      myVote: row.is_visible ? row.my_vote : 0,
     });
     for (const child of [...(children.get(row.id) ?? [])].reverse()) stack.push({ row: child, depth: depth + 1 });
   }
@@ -137,7 +165,7 @@ export async function readPost(db: Database, viewer: string | null, id: string):
   const row = found.rows[0];
   if (!row || (row.is_deleted && row.comment_count === 0)) return null;
   const { rows } = await db.query<CommentRow>(
-    `SELECT c.id::text, c.parent_id::text, c.body, c.created_at, c.edited_at, ${AUTHOR_COLUMNS},
+    `SELECT c.id::text, c.parent_id::text, c.body, c.created_at, c.edited_at, ${AUTHOR_COLUMNS}, ${voteColumns("c")},
             c.deleted_at IS NULL AND c.hidden_at IS NULL AS is_visible
        FROM comments c JOIN profiles a ON a.id = c.author_id WHERE c.post_id = $2 ORDER BY c.id`,
     [viewer, id]
@@ -220,4 +248,38 @@ export async function deleteComment(db: Database, authorId: string, id: string):
     [id, authorId, ERASED_BODY]
   );
   return rows.length > 0;
+}
+
+/** Visible target of a vote; `$1` is its id, `$2` the voter. */
+const VOTE_TARGETS = {
+  post: `SELECT p.author_id = $2 AS is_own FROM posts p WHERE p.id = $1 AND ${VISIBLE_POST}`,
+  comment: `SELECT c.author_id = $2 AS is_own FROM comments c JOIN posts p ON p.id = c.post_id
+    WHERE c.id = $1 AND c.deleted_at IS NULL AND c.hidden_at IS NULL AND ${VISIBLE_POST}`,
+};
+
+/**
+ * Sets the vote of a member on a post or a comment, 0 to remove it, and returns the new score.
+ * "missing" when the target is no longer visible, "own" when the member wrote it.
+ */
+export async function castVote(
+  db: Database,
+  voterId: string,
+  target: keyof typeof VOTE_TARGETS,
+  id: string,
+  value: VoteValue
+): Promise<number | "missing" | "own"> {
+  const found = await db.query<{ is_own: boolean }>(VOTE_TARGETS[target], [id, voterId]);
+  if (!found.rows[0]) return "missing";
+  if (found.rows[0].is_own) return "own";
+  const column = `${target}_id`;
+  if (value === 0) await db.query(`DELETE FROM votes WHERE ${column} = $1 AND voter_id = $2`, [id, voterId]);
+  else {
+    await db.query(
+      `INSERT INTO votes (${column}, voter_id, value) VALUES ($1, $2, $3)
+       ON CONFLICT (${column}, voter_id) DO UPDATE SET value = EXCLUDED.value`,
+      [id, voterId, value]
+    );
+  }
+  const { rows } = await db.query<{ score: number }>(`SELECT coalesce(sum(value), 0)::int AS score FROM votes WHERE ${column} = $1`, [id]);
+  return rows[0].score;
 }

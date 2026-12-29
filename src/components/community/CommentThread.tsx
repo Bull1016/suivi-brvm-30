@@ -1,10 +1,12 @@
 import React from "react";
 import type { CommentItem } from "@/lib/brvm/types";
 import type { ActionError } from "../../hooks/useAccount";
+import type { ShowStatus } from "../../hooks/useStatusMessage";
 import { LINK_BUTTON } from "../account/controls";
 import { Byline } from "./Byline";
 import { DeleteButton } from "./DeleteButton";
 import { TextForm } from "./TextForm";
+import { VoteControl } from "./VoteControl";
 
 /** Characters accepted in a comment. */
 export const COMMENT_MAX = 5_000;
@@ -18,13 +20,18 @@ interface ThreadProps {
   comments: CommentItem[];
   /** Whether the reader can reply; the author's own actions follow `isMine`. */
   canReply: boolean;
+  /** Whether the post is still open to votes. */
+  canVote: boolean;
+  isMember: boolean;
+  onSignIn: () => void;
+  showStatus: ShowStatus;
   onReply: (body: string, parentId: string) => Promise<ActionError>;
   onEdit: (id: string, body: string) => Promise<ActionError>;
   onDelete: (id: string) => Promise<ActionError>;
 }
 
 /** One comment with its actions. */
-const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">> = ({ comment, canReply, onReply, onEdit, onDelete }) => {
+const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">> = ({ comment, canReply, canVote, isMember, onSignIn, showStatus, onReply, onEdit, onDelete }) => {
   const [mode, setMode] = React.useState<"read" | "reply" | "edit">("read");
   const close = () => setMode("read");
   const { id, body, author } = comment;
@@ -45,8 +52,18 @@ const Comment: React.FC<{ comment: CommentItem } & Omit<ThreadProps, "comments">
       ) : (
         <MarkdownText text={body} />
       )}
-      {mode === "read" && (canReply || comment.isMine) && (
+      {mode === "read" && (
         <div className="flex flex-wrap items-center gap-x-4">
+          <VoteControl
+            target="comments"
+            id={id}
+            score={comment.score}
+            myVote={comment.myVote}
+            isLocked={comment.isMine || !canVote}
+            isMember={isMember}
+            onSignIn={onSignIn}
+            showStatus={showStatus}
+          />
           {canReply && (
             <button type="button" className={LINK_BUTTON} aria-label={`Répondre à ${author?.handle ?? "ce commentaire"}`} onClick={() => setMode("reply")}>
               Répondre

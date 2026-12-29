@@ -38,6 +38,7 @@ import {
   removePost,
   updateComment,
   updatePost,
+  vote,
 } from "../community/forum.js";
 import type { HeaderMap, SessionUser } from "../community/session.js";
 
@@ -399,6 +400,22 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Erreur lors de la suppression.",
     handle: async (ctx) => removeComment(member(ctx), ctx.params.id ?? ""),
   },
+  {
+    method: "POST",
+    path: "/api/community/posts/:id/vote",
+    auth: "user",
+    errorMessage: "Erreur lors du vote.",
+    readsBody: true,
+    handle: async (ctx) => vote(member(ctx), "post", ctx.params.id ?? "", ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/comments/:id/vote",
+    auth: "user",
+    errorMessage: "Erreur lors du vote.",
+    readsBody: true,
+    handle: async (ctx) => vote(member(ctx), "comment", ctx.params.id ?? "", ctx.body),
+  },
 ];
 
 /** Query parameter naming the grouped route, set by the rewrites of vercel.json. */
@@ -432,6 +449,8 @@ export const VERCEL_GROUPS: Readonly<Record<string, Readonly<Record<string, stri
     "post-comments": "/api/community/posts/:id/comments",
     comment: "/api/community/comments/:id",
     "comment-delete": "/api/community/comments/:id/delete",
+    "post-vote": "/api/community/posts/:id/vote",
+    "comment-vote": "/api/community/comments/:id/vote",
   },
 };
 

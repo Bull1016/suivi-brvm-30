@@ -14,7 +14,7 @@ const NETWORK_ERROR = "Connexion au serveur impossible. Réessayez.";
 /** Posts JSON to a community route; never throws. */
 export async function postJson<T extends { success?: boolean; message?: unknown; errorId?: unknown }>(
   path: string,
-  body: Record<string, string> = {}
+  body: Record<string, string | number> = {}
 ): Promise<{ data: Partial<T>; error: ActionError }> {
   try {
     const res = await fetch(path, {

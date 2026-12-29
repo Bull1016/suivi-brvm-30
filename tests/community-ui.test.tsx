@@ -3,17 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommentItem, PostDetail, PostSummary, StockData } from "../lib/brvm/types";
 import { CommunityFeed } from "../src/components/community/CommunityFeed";
 import MarkdownText from "../src/components/community/MarkdownText";
+import { HomeDiscussions } from "../src/components/community/PostPreview";
 import { PostPage } from "../src/components/community/PostPage";
 import { NavigationTabs } from "../src/components/NavigationTabs";
 import { useAccount } from "../src/hooks/useAccount";
 import { plainExcerpt, subjectPrice } from "../src/utils/community";
-import { postUrl, resolveRoute } from "../src/utils/route";
+import { communityUrl, parseCommunityView, postUrl, resolveRoute, withCommunitySubject } from "../src/utils/route";
 
 const AUTHOR = { handle: "Baobab-Prudent-4821", avatarSeed: "0a1b" };
-const base = { subject: null, author: AUTHOR, isMine: false, createdAt: "2026-12-28T10:00:00.000Z", editedAt: null, commentCount: 0 };
+const base = { subject: null, author: AUTHOR, isMine: false, createdAt: "2026-12-28T10:00:00.000Z", editedAt: null, commentCount: 0, score: 0, myVote: 0 as const };
 const summary = (id: string, more: Partial<PostSummary> = {}): PostSummary => ({ ...base, id, title: `Titre ${id}`, excerpt: "", ...more });
 const reply = (id: string, more: Partial<CommentItem> = {}): CommentItem => ({
-  id, depth: 0, body: `Réponse ${id}`, author: AUTHOR, isMine: false, createdAt: base.createdAt, editedAt: null, ...more,
+  id, depth: 0, body: `Réponse ${id}`, author: AUTHOR, isMine: false, createdAt: base.createdAt, editedAt: null, score: 0, myVote: 0, ...more,
 });
 const STOCKS = [{ symbol: "SNTS", name: "Sonatel" }] as StockData[];
 
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   showStatus.mockReset();
+  window.history.replaceState(null, "", "/communaute");
 });
 
 afterEach(() => {
@@ -55,15 +57,21 @@ describe("Community addresses", () => {
   it("resolves the feed and a post", () => {
     expect(resolveRoute("/communaute/")).toEqual({ page: "community" });
     expect(resolveRoute(postUrl("42"))).toEqual({ page: "post", id: "42" });
+    const url = communityUrl({ subject: "SNTS", isWriting: true });
+    expect(url).toBe("/communaute?titre=SNTS&publier=1");
+    expect(parseCommunityView(url.split("?")[1])).toEqual({ subject: "SNTS", isWriting: true });
+    expect(parseCommunityView("?titre=<b>")).toEqual({ subject: "", isWriting: false });
+    expect(withCommunitySubject("?q=banque&titre=SNTS&publier=1", "")).toBe("?q=banque");
   });
 
-  it("shows the tab only when the community is open", () => {
+  it("shows the tab, between the dividends and the bulletins, only when the community is open", () => {
     const { rerender } = render(<NavigationTabs activeTab="STOCKS" onTabChange={vi.fn()} />);
     expect(screen.queryByRole("tab", { name: /Communauté/ })).toBeNull();
     const onTabChange = vi.fn();
     rerender(<NavigationTabs activeTab="STOCKS" onTabChange={onTabChange} hasCommunity />);
-    fireEvent.keyDown(screen.getByRole("tab", { name: /Cotations/ }), { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("tab", { name: /Dividendes/ }), { key: "ArrowRight" });
     expect(onTabChange).toHaveBeenLastCalledWith("COMMUNITY");
+    expect(screen.getAllByRole("tab").map((tab) => tab.id)).toEqual(["stocks-tab", "dividends-tab", "community-tab", "bulletins-tab"]);
   });
 });
 
@@ -119,6 +127,69 @@ describe("CommunityFeed", () => {
   });
 });
 
+describe("Votes", () => {
+  const pressed = (name: string) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  const score = () => screen.getByRole("group", { name: "Votes" }).textContent;
+
+  it("votes, takes the vote back, and undoes it when the server refuses", async () => {
+    replies["GET /api/community/posts"] = { body: { success: true, posts: [summary("1", { score: 4 })], nextCursor: null } };
+    replies["POST /api/community/posts/1/vote"] = { body: { success: true, score: 6, myVote: 1 } };
+    render(<Feed />);
+    await screen.findByRole("button", { name: "Publier" });
+    click("Voter pour");
+    expect(score()).toBe("Score : 5");
+    await waitFor(() => expect(score()).toBe("Score : 6"));
+    expect(pressed("Voter pour")).toBe("true");
+
+    replies["POST /api/community/posts/1/vote"] = { status: 429, body: { success: false, message: "Vous allez trop vite." } };
+    click("Voter pour");
+    await waitFor(() => expect(showStatus).toHaveBeenCalledWith("Vous allez trop vite.", "error"));
+    expect(score()).toBe("Score : 6");
+    expect(posted("/api/community/posts/1/vote")).toEqual([{ value: 1 }, { value: 0 }]);
+  });
+
+  it("offers no vote on one's own post, and none without an account", async () => {
+    replies["GET /api/community/posts"] = { body: { success: true, posts: [summary("1", { isMine: true, score: -2 })], nextCursor: null } };
+    const { unmount } = render(<Feed />);
+    expect(await screen.findByText("Score : −2")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Voter pour" })).toBeNull();
+    unmount();
+    me.profile = null;
+    replies["GET /api/community/posts"] = { body: { success: true, posts: [summary("1")], nextCursor: null } };
+    render(<Feed />);
+    fireEvent.click(await screen.findByRole("button", { name: "Voter pour" }));
+    expect(posted("/api/community/posts/1/vote")).toEqual([]);
+  });
+
+  it("sorts by popularity", async () => {
+    replies["GET /api/community/posts?sort=popular"] = { body: { success: true, posts: [summary("5")], nextCursor: null } };
+    render(<Feed />);
+    await screen.findByRole("link", { name: "Titre 1" });
+    click("Populaire");
+    expect(await screen.findByRole("link", { name: "Titre 5" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Titre 1" })).toBeNull();
+  });
+});
+
+describe("Community outside its tab", () => {
+  it("shows three popular posts on the home page, with both links", async () => {
+    replies["GET /api/community/posts?sort=popular&limit=3"] = { body: { success: true, posts: [summary("5", { score: 2 })], nextCursor: "5" } };
+    render(<HomeDiscussions />);
+    expect((await screen.findByRole("link", { name: "Titre 5" })).getAttribute("href")).toBe("/communaute/5");
+    expect(screen.getByRole("link", { name: "Poser une question" }).getAttribute("href")).toBe("/communaute?publier=1");
+    expect(screen.getByRole("link", { name: "Tout voir" }).getAttribute("href")).toBe("/communaute");
+  });
+
+  it("opens the form on the stock named by the address, once", async () => {
+    window.history.replaceState(null, "", "/communaute?titre=SNTS&publier=1");
+    replies["GET /api/community/posts?subject=SNTS"] = { body: { success: true, posts: [], nextCursor: null } };
+    render(<Feed />);
+    expect((await screen.findByLabelText<HTMLSelectElement>(/concerné/)).value).toBe("SNTS");
+    expect(screen.getByLabelText<HTMLSelectElement>("Afficher").value).toBe("SNTS");
+    expect(window.location.search).toBe("?titre=SNTS");
+  });
+});
+
 describe("PostPage", () => {
   it("shows the replies and answers one of them", async () => {
     setPost({ commentCount: 1 }, [reply("3", { body: null, author: null }), reply("4", { depth: 1 })]);
@@ -158,7 +229,8 @@ describe("PostPage", () => {
     render(<PostPage id="7" />);
     fireEvent.click(await screen.findByRole("button", { name: "Se connecter pour répondre" }));
     expect(screen.getByRole("dialog", { name: "Se connecter" })).toBeTruthy();
-    expect(within(await screen.findByRole("list")).queryAllByRole("button")).toEqual([]);
+    const list = within(await screen.findByRole("list"));
+    expect(list.queryAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Voter pour", "Voter contre"]);
     await act(async () => undefined);
   });
 });

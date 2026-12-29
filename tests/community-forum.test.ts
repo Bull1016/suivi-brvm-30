@@ -102,6 +102,7 @@ describe("Access", () => {
     expect((await page(id)).post.title).toBe("Un titre correct");
     const writes: [string, Record<string, string>][] = [
       ["posts", {}], ["post", { id }], ["post-delete", { id }], ["post-comments", { id }], ["comment", { id }], ["comment-delete", { id }],
+      ["post-vote", { id }], ["comment-vote", { id }],
     ];
     const other = await member();
     for (const [resource, query] of writes) {
@@ -220,6 +221,70 @@ describe("Posts", () => {
   });
 });
 
+describe("Votes", () => {
+  const vote = (user: string, resource: "post-vote" | "comment-vote", id: string, value: unknown) => call(user, "POST", resource, { id }, { value });
+
+  it("counts one vote per member, changed or removed at will", async () => {
+    const [author, a, b] = [await member(), await member(), await member()];
+    const id = await publish(author);
+    expect((await vote(a, "post-vote", id, 1)).body).toEqual({ success: true, score: 1, myVote: 1 });
+    expect((await vote(a, "post-vote", id, 1)).body).toMatchObject({ score: 1 });
+    expect((await vote(b, "post-vote", id, 1)).body).toMatchObject({ score: 2 });
+    expect((await vote(a, "post-vote", id, -1)).body).toEqual({ success: true, score: 0, myVote: -1 });
+    expect((await page(id, a)).post).toMatchObject({ score: 0, myVote: -1 });
+    expect((await feed({}, b)).posts[0]).toMatchObject({ score: 0, myVote: 1 });
+    expect((await feed()).posts[0]).toMatchObject({ score: 0, myVote: 0 });
+    expect((await vote(a, "post-vote", id, 0)).body).toEqual({ success: true, score: 1, myVote: 0 });
+
+    const reply = await comment(author, id, "Réponse");
+    expect((await vote(b, "comment-vote", reply, -1)).body).toEqual({ success: true, score: -1, myVote: -1 });
+    expect((await page(id, b)).comments[0]).toMatchObject({ score: -1, myVote: -1 });
+    expect((await page(id, b)).post.score).toBe(1);
+  });
+
+  it("refuses the author, an invalid value and a message no longer visible", async () => {
+    const [author, other] = [await member(), await member()];
+    const id = await publish(author);
+    const reply = await comment(author, id, "Réponse");
+    expect((await vote(author, "post-vote", id, 1)).status).toBe(403);
+    expect((await vote(author, "comment-vote", reply, 1)).status).toBe(403);
+    for (const value of [2, "1", null, 0.5, undefined]) expect((await vote(other, "post-vote", id, value)).status).toBe(400);
+    expect((await vote(other, "post-vote", "999", 1)).status).toBe(404);
+    await call(author, "POST", "post-delete", { id });
+    expect((await vote(other, "post-vote", id, 1)).status).toBe(404);
+    expect((await vote(other, "comment-vote", reply, 1)).status).toBe(404);
+  });
+
+  it("ranks by votes, with an advantage to recent posts, page after page", async () => {
+    const author = await member();
+    const ids: Record<string, string> = {};
+    for (const name of ["liked", "fresh", "disliked", "old"]) ids[name] = await publish(author);
+    const votes = async (id: string, count: number, value: number) => {
+      for (let i = 0; i < count; i++) await vote(await member(), "post-vote", id, value);
+    };
+    await db.exec("UPDATE posts SET created_at = '2026-12-28T12:00:00Z'");
+    // Ten votes make up for two days, not for three.
+    await db.query("UPDATE posts SET created_at = '2026-12-25T12:00:00Z' WHERE id = $1", [ids.old]);
+    await votes(ids.old, 10, 1);
+    // A single vote is enough to move a post among those of the same date.
+    await votes(ids.liked, 1, 1);
+    await votes(ids.disliked, 1, -1);
+    const expected = [ids.liked, ids.fresh, ids.disliked, ids.old];
+    expect((await feed({ sort: "popular" })).posts.map((p) => p.id)).toEqual(expected);
+
+    const read: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const next: FeedResponse = await feed({ sort: "popular", limit: "1", ...(cursor && { cursor }) });
+      read.push(...next.posts.map((p) => p.id));
+      cursor = next.nextCursor;
+    } while (cursor);
+    expect(read).toEqual(expected);
+    const malformed: Record<string, string>[] = [{ sort: "id; DROP" }, { limit: "0" }, { limit: "21" }, { limit: "x" }];
+    for (const query of malformed) expect((await call(null, "GET", "posts", query)).status).toBe(400);
+  });
+});
+
 describe("Comments", () => {
   it("puts each reply under its parent", async () => {
     const user = await member();
@@ -268,7 +333,7 @@ describe("Comments", () => {
   it("orders a very deep thread", () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({
       id: String(i + 1), parent_id: i ? String(i) : null, body: "x", created_at: "2026-12-29T00:00:00Z", edited_at: null,
-      is_visible: true, handle: "h", avatar_seed: "s", is_gone: false, is_mine: false,
+      is_visible: true, handle: "h", avatar_seed: "s", is_gone: false, is_mine: false, score: 0, my_vote: 0 as const,
     }));
     expect(orderThread(rows).at(-1)).toMatchObject({ id: "1000", depth: 999 });
   });

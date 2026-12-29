@@ -3,7 +3,7 @@ import React from "react";
 export type TabType = "STOCKS" | "DIVIDENDS" | "BULLETINS" | "COMMUNITY";
 
 /** Tabs in display order, for the arrow keys. */
-const TAB_ORDER: readonly TabType[] = ["STOCKS", "DIVIDENDS", "BULLETINS", "COMMUNITY"];
+const TAB_ORDER: readonly TabType[] = ["STOCKS", "DIVIDENDS", "COMMUNITY", "BULLETINS"];
 
 interface NavigationTabsProps {
   activeTab: TabType;
@@ -87,6 +87,26 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       >
         <span className="hidden sm:inline">📅 </span>Dividendes
       </button>
+      {hasCommunity && (
+        <button
+          ref={(element) => { tabRefs.current.COMMUNITY = element; }}
+          id="community-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "COMMUNITY"}
+          aria-controls="community-panel"
+          tabIndex={activeTab === "COMMUNITY" ? 0 : -1}
+          onClick={() => onTabChange("COMMUNITY")}
+          onKeyDown={(event) => handleKeyDown(event, "COMMUNITY")}
+          className={`px-3 sm:px-5 py-3 border-t-2 border-l-2 border-r-2 border-ink ml-2 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            activeTab === "COMMUNITY"
+              ? "bg-white text-ink border-b-2 border-b-white translate-y-[2px]"
+              : "bg-paper/40 text-ink/60 hover:text-ink hover:bg-paper/70"
+          }`}
+        >
+          <span className="hidden sm:inline">💬 </span>Communauté
+        </button>
+      )}
       <button
         ref={(element) => { tabRefs.current.BULLETINS = element; }}
         id="bulletins-tab"
@@ -109,26 +129,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
           IA
         </span>
       </button>
-      {hasCommunity && (
-        <button
-          ref={(element) => { tabRefs.current.COMMUNITY = element; }}
-          id="community-tab"
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "COMMUNITY"}
-          aria-controls="community-panel"
-          tabIndex={activeTab === "COMMUNITY" ? 0 : -1}
-          onClick={() => onTabChange("COMMUNITY")}
-          onKeyDown={(event) => handleKeyDown(event, "COMMUNITY")}
-          className={`px-3 sm:px-5 py-3 border-t-2 border-l-2 border-r-2 border-ink ml-2 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            activeTab === "COMMUNITY"
-              ? "bg-white text-ink border-b-2 border-b-white translate-y-[2px]"
-              : "bg-paper/40 text-ink/60 hover:text-ink hover:bg-paper/70"
-          }`}
-        >
-          <span className="hidden sm:inline">💬 </span>Communauté
-        </button>
-      )}
     </div>
   );
 };

@@ -1,16 +1,23 @@
 import React from "react";
-import { MessageSquare, PenLine } from "lucide-react";
-import type { PostSummary, StockData } from "@/lib/brvm/types";
+import { PenLine } from "lucide-react";
+import type { FeedSort, StockData } from "@/lib/brvm/types";
 import type { Account } from "../../hooks/useAccount";
 import { publishPost, useFeed } from "../../hooks/useCommunity";
 import type { ShowStatus } from "../../hooks/useStatusMessage";
-import { INDEX_SUBJECTS, plainExcerpt } from "../../utils/community";
-import { postUrl } from "../../utils/route";
+import { INDEX_SUBJECTS } from "../../utils/community";
+import { parseCommunityView, withCommunitySubject } from "../../utils/route";
 import { FormError, PRIMARY_BUTTON, SECONDARY_BUTTON } from "../account/controls";
-import { Byline, SubjectBadge } from "./Byline";
+import { PostCard } from "./PostCard";
 import { TextForm } from "./TextForm";
+import { VoteControl } from "./VoteControl";
 
 const CARD = "bg-white border-2 border-ink shadow-[3px_3px_0px_var(--color-ink)] p-4 sm:p-5";
+
+/** Orders of the feed. */
+const SORTS: readonly { id: FeedSort; label: string }[] = [
+  { id: "recent", label: "Récent" },
+  { id: "popular", label: "Populaire" },
+];
 
 /** Choice of a stock or an index. */
 const SubjectSelect: React.FC<{ label: string; emptyLabel: string; value: string; onChange: (code: string) => void; stocks: StockData[] }> = ({
@@ -54,35 +61,38 @@ const SubjectSelect: React.FC<{ label: string; emptyLabel: string; value: string
   );
 };
 
-/** One post of the feed. */
-const PostCard: React.FC<{ post: PostSummary }> = ({ post }) => {
-  const excerpt = plainExcerpt(post.excerpt);
-  return (
-    <li className={`${CARD} space-y-2`}>
-      <Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt} isMine={post.isMine} />
-      <h3 className="text-base font-black break-words">
-        <a href={postUrl(post.id)} className="hover:underline">
-          {post.title}
-        </a>
-      </h3>
-      {post.subject && <SubjectBadge subject={post.subject} />}
-      {excerpt && <p className="text-sm text-ink/80 break-words line-clamp-3">{excerpt}</p>}
-      <a href={postUrl(post.id)} className="min-h-[44px] inline-flex items-center gap-1.5 text-xs underline hover:no-underline">
-        <MessageSquare className="w-4 h-4" aria-hidden="true" />
-        {post.commentCount === 0 ? "Répondre" : `${post.commentCount} réponse${post.commentCount > 1 ? "s" : ""}`}
-        <span className="sr-only"> : {post.title}</span>
-      </a>
-    </li>
-  );
-};
-
-/** Community tab: posts of the members, newest first, and the form to publish one. */
+/** Community tab: posts of the members, by date or votes, and the form to publish one. Its address may name a subject and open the form. */
 export const CommunityFeed: React.FC<{ account: Account; stocks: StockData[]; showStatus: ShowStatus }> = ({ account, stocks, showStatus }) => {
-  const [filter, setFilter] = React.useState("");
-  const [isWriting, setIsWriting] = React.useState(false);
-  const [subject, setSubject] = React.useState("");
-  const feed = useFeed(filter);
-  const isMember = Boolean(account.status?.profile);
+  const [initial] = React.useState(() => parseCommunityView(window.location.search));
+  const [filter, setFilter] = React.useState(initial.subject);
+  const [sort, setSort] = React.useState<FeedSort>("recent");
+  const [isWriting, setIsWriting] = React.useState(initial.isWriting);
+  const [subject, setSubject] = React.useState(initial.subject);
+  const profile = account.status?.profile ?? null;
+  const isMember = profile !== null;
+  const feed = useFeed(filter, sort, profile?.handle ?? null);
+  const { openDialog } = account;
+
+  // The filter can be linked; the request to write is honoured once.
+  React.useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    window.history.replaceState(window.history.state, "", `${pathname}${withCommunitySubject(search, filter)}${hash}`);
+  }, [filter]);
+
+  // Address asking to write, opened by a visitor: sign-in comes first, then the form appears.
+  const mustSignIn = initial.isWriting && account.status?.isOpen === true && !isMember;
+  const hasAsked = React.useRef(false);
+  React.useEffect(() => {
+    if (hasAsked.current || !(mustSignIn || isMember)) return;
+    hasAsked.current = true;
+    if (mustSignIn) openDialog();
+  }, [mustSignIn, isMember, openDialog]);
+
+  const startWriting = () => {
+    setSubject(filter);
+    setIsWriting(true);
+    if (!isMember) openDialog();
+  };
 
   const publish = async (fields: { title: string; body: string }) => {
     const error = await publishPost({ ...fields, subject });
@@ -90,9 +100,11 @@ export const CommunityFeed: React.FC<{ account: Account; stocks: StockData[]; sh
     setIsWriting(false);
     setSubject("");
     showStatus("Votre publication est en ligne.", "success");
-    // The new post must be visible, whatever the filter was.
-    if (filter) setFilter("");
-    else void feed.reload();
+    // The new post must be visible, whatever the filter and the order were.
+    if (filter || sort !== "recent") {
+      setFilter("");
+      setSort("recent");
+    } else void feed.reload();
     return null;
   };
 
@@ -102,8 +114,8 @@ export const CommunityFeed: React.FC<{ account: Account; stocks: StockData[]; sh
         <h2 id="community-title" className="text-lg font-black uppercase">
           Communauté
         </h2>
-        {account.status?.isOpen && !isWriting && (
-          <button type="button" className={`${PRIMARY_BUTTON} sm:w-auto gap-2`} onClick={isMember ? () => setIsWriting(true) : account.openDialog}>
+        {account.status?.isOpen && !(isWriting && isMember) && (
+          <button type="button" className={`${PRIMARY_BUTTON} sm:w-auto gap-2`} onClick={startWriting}>
             <PenLine className="w-4 h-4" aria-hidden="true" />
             {isMember ? "Publier" : "Se connecter pour publier"}
           </button>
@@ -121,12 +133,44 @@ export const CommunityFeed: React.FC<{ account: Account; stocks: StockData[]; sh
         </div>
       )}
 
-      <SubjectSelect label="Afficher" emptyLabel="Toutes les publications" value={filter} onChange={setFilter} stocks={stocks} />
+      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="flex-1 min-w-0">
+          <SubjectSelect label="Afficher" emptyLabel="Toutes les publications" value={filter} onChange={setFilter} stocks={stocks} />
+        </div>
+        <div role="group" aria-label="Trier les publications" className="flex border-2 border-ink">
+          {SORTS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={sort === id}
+              onClick={() => setSort(id)}
+              className={`h-10 flex-1 px-4 text-xs font-bold uppercase tracking-wider cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500 ${sort === id ? "bg-ink text-paper" : "bg-white text-ink hover:bg-slate-50"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {feed.posts.length > 0 && (
         <ul className="space-y-4">
           {feed.posts.map((post) => (
-            <PostCard key={post.id} post={post} />
+            <PostCard
+              key={post.id}
+              post={post}
+              votes={
+                <VoteControl
+                  target="posts"
+                  id={post.id}
+                  score={post.score}
+                  myVote={post.myVote}
+                  isLocked={post.isMine}
+                  isMember={isMember}
+                  onSignIn={openDialog}
+                  showStatus={showStatus}
+                />
+              }
+            />
           ))}
         </ul>
       )}

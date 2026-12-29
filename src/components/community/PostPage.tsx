@@ -12,6 +12,7 @@ import { Byline, SubjectBadge } from "./Byline";
 import { COMMENT_MAX, CommentThread } from "./CommentThread";
 import { DeleteButton } from "./DeleteButton";
 import { TextForm } from "./TextForm";
+import { VoteControl } from "./VoteControl";
 
 const MarkdownText = React.lazy(() => import("./MarkdownText"));
 
@@ -86,12 +87,26 @@ export const PostPage: React.FC<{ id: string }> = ({ id }) => {
               ) : (
                 post.body && <MarkdownText text={post.body} />
               )}
-              {post.isMine && !isEditing && (
+              {!isDeleted && !isEditing && (
                 <div className="flex flex-wrap items-center gap-x-4">
+                  <VoteControl
+                    target="posts"
+                    id={post.id}
+                    score={post.score}
+                    myVote={post.myVote}
+                    isLocked={post.isMine}
+                    isMember={profile !== null}
+                    onSignIn={account.openDialog}
+                    showStatus={showStatus}
+                  />
+                  {post.isMine && (
+                    <>
                   <button type="button" className={LINK_BUTTON} onClick={() => setIsEditing(true)}>
                     Modifier
                   </button>
                   <DeleteButton question="Supprimer cette publication ? Les réponses resteront." onDelete={actions.deletePost} />
+                    </>
+                  )}
                 </div>
               )}
             </article>
@@ -114,6 +129,10 @@ export const PostPage: React.FC<{ id: string }> = ({ id }) => {
                 <CommentThread
                   comments={data.comments}
                   canReply={profile !== null && !isDeleted}
+                  canVote={!isDeleted}
+                  isMember={profile !== null}
+                  onSignIn={account.openDialog}
+                  showStatus={showStatus}
                   onReply={actions.comment}
                   onEdit={actions.editComment}
                   onDelete={actions.deleteComment}

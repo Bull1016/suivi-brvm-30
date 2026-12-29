@@ -596,6 +596,19 @@ export interface PostSubject {
   priceDate: string | null;
 }
 
+/** Vote for (1), against (-1), or none (0). */
+export type VoteValue = -1 | 0 | 1;
+
+/** Order of the feed: newest first, or best voted with an advantage to recent posts. */
+export type FeedSort = "recent" | "popular";
+
+/** Response of a vote. */
+export interface VoteResponse {
+  success: true;
+  score: number;
+  myVote: VoteValue;
+}
+
 /** Fields shared by the feed and the page of a post. */
 interface PostBase {
   id: string;
@@ -608,6 +621,10 @@ interface PostBase {
   createdAt: string;
   editedAt: string | null;
   commentCount: number;
+  /** Votes for minus votes against. */
+  score: number;
+  /** Vote of the reader: 1, -1, or 0 for none. */
+  myVote: VoteValue;
 }
 
 /** Post of the feed, with the start of its Markdown text. */
@@ -631,6 +648,8 @@ export interface CommentItem {
   isMine: boolean;
   createdAt: string;
   editedAt: string | null;
+  score: number;
+  myVote: VoteValue;
 }
 
 /** Response of GET /api/community/posts. */

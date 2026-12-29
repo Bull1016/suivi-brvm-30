@@ -1,10 +1,10 @@
 import { checkRateLimit, type RateLimitProfile } from "../brvm/http.js";
 import type { RouteResult } from "../brvm/routes.js";
 import { getState } from "../brvm/store.js";
-import type { MarketIndexCode, PostSubject } from "../brvm/types.js";
+import type { FeedSort, MarketIndexCode, PostSubject, VoteValue } from "../brvm/types.js";
 import { getCommunity } from "./auth.js";
 import type { Database } from "./db.js";
-import { createComment, createPost, deleteComment, deletePost, editComment, editPost, listPosts, readPost } from "./posts.js";
+import { castVote, FEED_PAGE_SIZE, createComment, createPost, deleteComment, deletePost, editComment, editPost, listPosts, readPost } from "./posts.js";
 import { ensureProfile } from "./profiles.js";
 import type { SessionUser } from "./session.js";
 
@@ -88,8 +88,8 @@ async function asWriter(
     "SELECT id, banned_at IS NOT NULL AS is_banned FROM profiles WHERE user_id = $1",
     [user.id]
   );
-  if (!rows[0] || rows[0].is_banned) return failure(403, "Votre compte ne peut plus publier.");
-  if (limit && !(await checkRateLimit(limit, user.id))) return failure(429, "Vous publiez trop vite. Réessayez un peu plus tard.");
+  if (!rows[0] || rows[0].is_banned) return failure(403, "Votre compte ne peut plus participer.");
+  if (limit && !(await checkRateLimit(limit, user.id))) return failure(429, "Vous allez trop vite. Réessayez un peu plus tard.");
   return write(community.db, rows[0].id);
 }
 
@@ -104,8 +104,11 @@ export async function feed(user: SessionUser | undefined, query: Record<string, 
   if (!community) return failure(503, NOT_AVAILABLE);
   const subject = (query.subject ?? "").toUpperCase();
   const cursor = query.cursor ?? "";
+  const sort = (query.sort || "recent") as FeedSort;
+  const limit = query.limit ? Number(query.limit) : FEED_PAGE_SIZE;
+  if (!["recent", "popular"].includes(sort) || !Number.isInteger(limit) || limit < 1 || limit > FEED_PAGE_SIZE) return failure(400, "Filtre invalide.");
   if ((subject && !SUBJECT_PATTERN.test(subject)) || (cursor && !ID_PATTERN.test(cursor))) return failure(400, "Filtre invalide.");
-  const page = await listPosts(community.db, user?.id ?? null, { subject: subject || null, cursor: cursor || null });
+  const page = await listPosts(community.db, user?.id ?? null, { subject: subject || null, cursor: cursor || null, sort, limit });
   return { status: 200, body: { success: true, ...page } };
 }
 
@@ -170,4 +173,18 @@ export async function updateComment(user: SessionUser, id: string, body: unknown
 export async function removeComment(user: SessionUser, id: string): Promise<RouteResult> {
   if (!ID_PATTERN.test(id)) return failure(404, COMMENT_NOT_FOUND);
   return asWriter(user, null, async (db, authorId) => changed(await deleteComment(db, authorId, id), COMMENT_NOT_FOUND));
+}
+
+/** Sets, changes or removes (0) the vote of the member on a post or a comment of someone else. */
+export async function vote(user: SessionUser, target: "post" | "comment", id: string, body: unknown): Promise<RouteResult> {
+  const value = (body as { value?: unknown } | null | undefined)?.value;
+  if (value !== 1 && value !== -1 && value !== 0) return failure(400, "Vote invalide.");
+  const notFound = target === "post" ? POST_NOT_FOUND : COMMENT_NOT_FOUND;
+  if (!ID_PATTERN.test(id)) return failure(404, notFound);
+  return asWriter(user, "vote", async (db, voterId) => {
+    const score = await castVote(db, voterId, target, id, value as VoteValue);
+    if (score === "missing") return failure(404, notFound);
+    if (score === "own") return failure(403, "Vous ne pouvez pas voter pour votre propre message.");
+    return { status: 200, body: { success: true, score, myVote: value } };
+  });
 }

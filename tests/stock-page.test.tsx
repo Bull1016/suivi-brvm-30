@@ -134,6 +134,26 @@ describe("Stock page /action/<SYMB>", () => {
     expect(await findByRole("heading", { name: "Titre introuvable" })).toBeTruthy();
   });
 
+  it("lists the discussions on the stock only while the community is open", async () => {
+    const analysis = stubApi(response({ symbol: "SHEC", name: "Vivo Energy CI", country: "ci", grid: "Énergie", currentPrice: null }, [], null));
+    const post = { id: "4", title: "Que vaut Vivo ?", excerpt: "", subject: null, author: null, isMine: false, createdAt: NOW, editedAt: null, commentCount: 1, score: 2, myVote: 0 };
+    let isOpen = true;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/community/me") return Response.json({ success: true, isOpen, methods: { google: true, email: false }, profile: null });
+      if (url === "/api/community/posts?subject=SHEC&limit=3") return Response.json({ success: true, posts: [post], nextCursor: null });
+      return analysis(url);
+    });
+    const { findByRole, unmount } = render(<StockPage symbol="SHEC" />);
+    const section = within(await findByRole("region", { name: "Discussions" }));
+    expect((await section.findByRole("link", { name: "Que vaut Vivo ?" })).getAttribute("href")).toBe("/communaute/4");
+    expect(section.getByRole("link", { name: "Poser une question" }).getAttribute("href")).toBe("/communaute?titre=SHEC&publier=1");
+    unmount();
+    isOpen = false;
+    const closed = render(<StockPage symbol="SHEC" />);
+    await closed.findByRole("region", { name: "Complétude" });
+    expect(closed.queryByRole("region", { name: "Discussions" })).toBeNull();
+  });
+
   it("shows a stock without data as pending, with 'non renseigné' and nothing invented", async () => {
     const fetchMock = stubApi(response({ symbol: "SHEC", name: "Vivo Energy CI", country: "ci", grid: "Énergie", currentPrice: null }, [], null));
     const { findByRole, getByRole, getAllByText } = render(<StockPage symbol="SHEC" />);

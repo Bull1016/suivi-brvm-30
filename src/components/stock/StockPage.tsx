@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowLeft, Calculator, Columns3, ExternalLink } from "lucide-react";
+import { useAccount } from "../../hooks/useAccount";
 import { useFundamentals } from "../../hooks/useFundamentals";
 import { useSectorPeers } from "../../hooks/useSectorPeers";
 import { useStockList } from "../../hooks/useStockList";
@@ -15,8 +16,10 @@ import {
   FinancialsSection,
   MarketSection,
   ProfileSection,
+  Section,
   RatiosSection,
 } from "./StockSections";
+import { PostPreview } from "../community/PostPreview";
 import { BriefSection } from "./BriefSection";
 import { NoticesSection } from "./NoticesSection";
 import { SectorPositionSection } from "./SectorPositionSection";
@@ -39,6 +42,9 @@ const SECTIONS = [
   { id: "completude", label: "Complétude" },
 ];
 
+/** Section of the community, listed only while it is open. */
+const DISCUSSIONS = { id: "discussions", label: "Discussions" };
+
 /** Back link to the stocks table. */
 const BackLink: React.FC = () => (
   <a href="/" className="inline-flex min-h-[44px] items-center gap-1 underline hover:no-underline">
@@ -56,6 +62,7 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
   const { data, error, isLoading, notFound } = useFundamentals(symbol);
   const [compared, setCompared] = React.useState<ComparedMetric | null>(null);
   const peers = useSectorPeers(symbol, data !== null);
+  const hasCommunity = useAccount().status?.isOpen === true;
   const closeComparator = React.useCallback(() => setCompared(null), []);
 
   // Comparator of the table (FEAT-11): same selection, kept for the tab across pages.
@@ -154,7 +161,7 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
 
             <nav aria-label="Sections de l'analyse">
               <ul className="flex flex-wrap gap-2">
-                {SECTIONS.map((s) => (
+                {(hasCommunity ? [...SECTIONS, DISCUSSIONS] : SECTIONS).map((s) => (
                   <li key={s.id}>
                     <a
                       href={`#${s.id}`}
@@ -179,6 +186,11 @@ export const StockPage: React.FC<{ symbol: string }> = ({ symbol }) => {
             <ProfileSection data={data} />
             <ValuationSimulator data={data} />
             <CompletenessSection data={data} />
+            {hasCommunity && (
+              <Section id={DISCUSSIONS.id} title={DISCUSSIONS.label}>
+                <PostPreview subject={data.symbol} sort="recent" empty="Aucune discussion sur cette valeur pour le moment." />
+              </Section>
+            )}
             <SectorComparator metric={compared} data={peers.data} isLoading={peers.isLoading} error={peers.error} onClose={closeComparator} />
 
             <p className="text-ink/70">

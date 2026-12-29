@@ -130,10 +130,12 @@ En local, avec `npm run dev` et `NODE_ENV=development`, un code demandé sans Re
 Onglet « Communauté » de l'accueil (`/communaute`) et page de chaque publication (`/communaute/<id>`), masqués tant que les comptes ne sont pas configurés. La lecture est ouverte à tous ; publier et répondre demande un compte.
 
 - **Publication** : titre (5 à 200 caractères), texte Markdown facultatif (10 000), valeur ou indice facultatif. Le dernier cours connu et sa séance sont enregistrés avec elle et ne changent plus, même si elle est modifiée.
+- **Votes** : pour ou contre, sur les publications et les réponses des autres ; un vote par compte, modifiable. Le tri « Populaire » additionne les votes et la date : dix fois plus de votes compensent deux jours d'ancienneté.
+- **Ailleurs sur le site** : les 3 publications les plus populaires sur l'accueil, et les 3 dernières de la valeur sur chaque page `/action/<SYMB>`. `/communaute?titre=<SYMB>` filtre le fil, `&publier=1` ouvre le formulaire.
 - **Réponses** : imbriquées, 5 000 caractères, 1 000 au plus par publication.
 - **Suppression par l'auteur** : le texte est effacé de la base ; l'emplacement ne reste affiché que s'il porte encore des réponses visibles.
 - **Texte des membres** : ni HTML brut ni image distante (affichée comme un lien) ; liens en `nofollow ugc`.
-- **Limites par compte** : 10 publications par heure ; 30 réponses et modifications par quart d'heure.
+- **Limites par compte** : 10 publications par heure ; 30 réponses et modifications par quart d'heure ; 100 votes par quart d'heure.
 
 Les routes `/api/community/posts*` et `/api/community/comments*` partagent la fonction `api/community/forum.ts`, la 12ᵉ et dernière permise : une nouvelle route doit rejoindre un groupe existant.
 

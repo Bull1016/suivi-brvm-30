@@ -85,6 +85,14 @@
       "destination": "/api/community/forum?resource=comment-delete&id=:id"
     },
     {
+      "source": "/api/community/posts/:id/vote",
+      "destination": "/api/community/forum?resource=post-vote&id=:id"
+    },
+    {
+      "source": "/api/community/comments/:id/vote",
+      "destination": "/api/community/forum?resource=comment-vote&id=:id"
+    },
+    {
       "source": "/communaute",
       "destination": "/index.html"
     },

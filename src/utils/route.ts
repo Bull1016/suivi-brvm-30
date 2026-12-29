@@ -49,6 +49,32 @@ export function postUrl(id: string): string {
   return `${COMMUNITY_PATH}/${encodeURIComponent(id)}`;
 }
 
+/** What an address of the community tab asks for: a subject, and the publishing form open. */
+export type CommunityView = { subject: string; isWriting: boolean };
+
+/** URL of the community tab, on one subject and with the publishing form open when asked. */
+export function communityUrl({ subject = "", isWriting = false }: Partial<CommunityView>): string {
+  const query = new URLSearchParams({ ...(subject && { titre: subject }), ...(isWriting && { publier: "1" }) }).toString();
+  return `${COMMUNITY_PATH}${query ? `?${query}` : ""}`;
+}
+
+/** Reads what a community address asks for; a malformed subject is left out. */
+export function parseCommunityView(search: string): CommunityView {
+  const params = new URLSearchParams(search);
+  const subject = params.get("titre") ?? "";
+  return { subject: SYMBOL_PATTERN.test(subject) ? subject.toUpperCase() : "", isWriting: params.has("publier") };
+}
+
+/** Query string with the community parameters set to `subject` alone, the others kept. */
+export function withCommunitySubject(search: string, subject: string): string {
+  const params = new URLSearchParams(search);
+  params.delete("publier");
+  if (subject) params.set("titre", subject);
+  else params.delete("titre");
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 /** URL of the simulator with these stocks already chosen. */
 export function simulatorUrl(symbols: readonly string[]): string {
   return `${SIMULATOR_PATH}?titres=${symbols.map(encodeURIComponent).join(",")}`;
