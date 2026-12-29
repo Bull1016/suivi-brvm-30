@@ -1,5 +1,5 @@
 import type { Express, Request as ExpressRequest, RequestHandler } from "express";
-import { getSessionUser, isSameOrigin } from "../community/session.js";
+import { getSessionUser, isSameOrigin, type HeaderMap } from "../community/session.js";
 import { internalError } from "./errors.js";
 import {
   checkRateLimit,
@@ -8,9 +8,7 @@ import {
   isCronAuthorized,
   warnIfRedisMissingInProduction,
 } from "./http.js";
-import { GROUP_PARAM, pathParamNames, ROUTES, VERCEL_GROUPS, type RouteContext, type RouteDefinition } from "./routes.js";
-
-type HeaderMap = Record<string, string | string[] | undefined>;
+import { GROUP_PARAM, pathParamNames, ROUTES, VERCEL_GROUPS, type RouteContext, type RouteDefinition, type RouteResult } from "./routes.js";
 
 /** Request fields read by the adapters (structurally compatible with Express and Vercel). */
 export type AdapterRequest = {
@@ -26,7 +24,7 @@ export type AdapterRequest = {
 export type AdapterResponse = {
   status(code: number): AdapterResponse;
   json(body: unknown): unknown;
-  setHeader(name: string, value: string): unknown;
+  setHeader(name: string, value: string | string[]): unknown;
 };
 
 /** Vercel function produced from the route table; `routePath` lets tests check the wiring. */
@@ -35,7 +33,7 @@ export type VercelRouteHandler = ((req: AdapterRequest, res: AdapterResponse) =>
 };
 
 /** Access checked with a bearer token. */
-type TokenAuth = Exclude<NonNullable<RouteDefinition["auth"]>, "user">;
+type TokenAuth = Exclude<NonNullable<RouteDefinition["auth"]>, "user" | "visitor">;
 
 const UNAUTHORIZED_MESSAGES: Record<TokenAuth, string> = {
   cron: "Non autorisé. Jeton CRON_SECRET invalide.",
@@ -61,8 +59,10 @@ function isAuthorized(auth: TokenAuth, req: AdapterRequest): boolean {
 }
 
 /** Sends a JSON response with the route caching policy (errors and protected routes are never cached). */
-function send(res: AdapterResponse, route: RouteDefinition, status: number, body: unknown): void {
+function send(res: AdapterResponse, route: RouteDefinition, { status, body, cookies, location }: RouteResult): void {
   res.setHeader("Cache-Control", status < 400 && !route.auth && route.cacheControl ? route.cacheControl : "no-store");
+  if (cookies?.length) res.setHeader("Set-Cookie", cookies);
+  if (location) res.setHeader("Location", location);
   res.status(status).json(body);
 }
 
@@ -80,26 +80,24 @@ export async function executeRoute(
   warnIfRedisMissingInProduction();
   try {
     if (route.rateLimit && !(await checkRateLimit(route.rateLimit.profile, ctx.ip))) {
-      return send(res, route, 429, { success: false, message: route.rateLimit.message });
+      return send(res, route, { status: 429, body: { success: false, message: route.rateLimit.message } });
     }
-    if (route.auth === "user") {
+    if (route.auth === "user" || route.auth === "visitor") {
       // The session cookie is sent by the browser on its own: a write must come from our pages.
       if (route.method !== "GET" && !isSameOrigin(req.headers)) {
-        return send(res, route, 403, { success: false, message: "Requête refusée : origine non autorisée." });
+        return send(res, route, { status: 403, body: { success: false, message: "Requête refusée : origine non autorisée." } });
       }
       const user = await getSessionUser(req.headers);
-      if (!user) return send(res, route, 401, { success: false, message: "Connectez-vous pour continuer." });
+      if (!user && route.auth === "user") return send(res, route, { status: 401, body: { success: false, message: "Connectez-vous pour continuer." } });
       // Assigned, not spread: copying ctx would read the lazy Vercel body.
-      ctx.user = user;
+      if (user) ctx.user = user;
     } else if (route.auth && !isAuthorized(route.auth, req)) {
       console.warn(`Unauthorized ${route.method} ${route.path}: invalid ${route.auth} token.`);
-      return send(res, route, 401, { success: false, message: UNAUTHORIZED_MESSAGES[route.auth] });
+      return send(res, route, { status: 401, body: { success: false, message: UNAUTHORIZED_MESSAGES[route.auth] } });
     }
-    const result = await route.handle(ctx);
-    send(res, route, result.status, result.body);
+    send(res, route, await route.handle(ctx));
   } catch (error) {
-    const failure = internalError(error, route.errorMessage, `${route.method} ${route.path}`);
-    send(res, route, failure.status, failure.body);
+    send(res, route, internalError(error, route.errorMessage, `${route.method} ${route.path}`));
   }
 }
 
@@ -138,6 +136,7 @@ export function toVercelHandler(path: string): VercelRouteHandler {
     const ctx: RouteContext = {
       params,
       query,
+      headers: req.headers,
       ip: getCallerIp(req, "vercel"),
       // Vercel parses the body lazily and throws on invalid JSON: read it only when a route
       // uses it, inside executeRoute's error handling, after the rate limit and auth checks.
@@ -190,6 +189,7 @@ export function mountExpressRoutes(app: Express, jsonParser: RequestHandler): vo
         params: { ...req.params },
         query: toStringRecord(req.query as Record<string, unknown>),
         body: req.body,
+        headers: req.headers,
         ip: getCallerIp(req, "express"),
       });
     });

@@ -45,6 +45,14 @@ export const RATE_LIMIT_PROFILES = {
   admin: { maxRequests: 60, windowMs: 15 * 60_000, window: "15 m" },
   /** AI qualitative proposal (plan phase 6), on top of the admin profile: one Gemini call each. */
   qualitative: { maxRequests: 10, windowMs: 60 * 60_000, window: "1 h" },
+  /** Member sign-in: codes entered and Google round trips, against code guessing. */
+  signin: { maxRequests: 30, windowMs: 15 * 60_000, window: "15 m" },
+  /** Sign-in codes requested by one caller; mobile operators share one IP between many people. */
+  signinCode: { maxRequests: 10, windowMs: 15 * 60_000, window: "15 m" },
+  /** Sign-in codes sent to one address (key: its hash), whatever the caller. */
+  signinAddress: { maxRequests: 6, windowMs: 60 * 60_000, window: "1 h" },
+  /** Handle change and account deletion. */
+  profile: { maxRequests: 20, windowMs: 15 * 60_000, window: "15 m" },
 } as const satisfies Record<string, RateLimitConfig>;
 
 export type RateLimitProfile = keyof typeof RATE_LIMIT_PROFILES;

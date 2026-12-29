@@ -19,7 +19,17 @@ import {
   updateCorporateActions,
 } from "./service.js";
 import type { RateLimitProfile } from "./http.js";
-import type { SessionUser } from "../community/session.js";
+import {
+  accountStatus,
+  changeHandle,
+  finishGoogleSignIn,
+  removeAccount,
+  sendEmailCode,
+  signInWithCode,
+  signOut,
+  startGoogleSignIn,
+} from "../community/accounts.js";
+import type { HeaderMap, SessionUser } from "../community/session.js";
 
 /** HTTP methods used by the API. */
 export type HttpMethod = "GET" | "POST";
@@ -31,14 +41,22 @@ export type RouteContext = {
   /** Query string, first value of each key. */
   query: Record<string, string>;
   body: unknown;
+  headers: HeaderMap;
   /** Caller IP as resolved by getCallerIp. */
   ip: string;
-  /** Signed-in member, set by the adapter on "user" routes only. */
+  /** Signed-in member, set by the adapter on "user" routes, and on "visitor" routes when there is one. */
   user?: SessionUser;
 };
 
 /** Result of a route: the services already return this `{ status, body }` shape. */
-export type RouteResult = { status: number; body: unknown };
+export type RouteResult = {
+  status: number;
+  body: unknown;
+  /** Set-Cookie values (member accounts only). */
+  cookies?: string[];
+  /** Target of a redirection (3xx). */
+  location?: string;
+};
 
 /**
  * Rate limit applied by the adapter before the service runs. Limits checked only on a
@@ -57,9 +75,10 @@ export type RouteDefinition = {
   path: string;
   /**
    * Required access: CRON_SECRET ("cron") or ADMIN_TOKEN ("admin") bearer token, or the session
-   * cookie of a member ("user"). A "user" route also refuses writes coming from another origin.
+   * cookie of a member ("user"). A "visitor" route reads that cookie too, but answers everyone.
+   * "user" and "visitor" routes also refuse writes coming from another origin.
    */
-  auth?: "cron" | "admin" | "user";
+  auth?: "cron" | "admin" | "user" | "visitor";
   rateLimit?: RouteRateLimit;
   /** Cache-Control sent with a successful (< 400) response; errors and routes with `auth` are always "no-store". */
   cacheControl?: string;
@@ -72,6 +91,21 @@ export type RouteDefinition = {
 
 /** Rate limit of the operator routes; failed token attempts are counted too. */
 const ADMIN_RATE_LIMIT: RouteRateLimit = { profile: "admin", message: "Trop de requêtes. Réessayez dans quelques minutes." };
+
+/** Rate limit of the sign-in routes, counted before anything is read. */
+const SIGN_IN_RATE_LIMIT: RouteRateLimit = {
+  profile: "signin",
+  message: "Trop de tentatives de connexion. Réessayez dans 15 minutes.",
+};
+
+/** Rate limit of the profile changes. */
+const PROFILE_RATE_LIMIT: RouteRateLimit = { profile: "profile", message: "Trop de requêtes. Réessayez dans quelques minutes." };
+
+/** Returns the member of a "user" route; the adapter answered 401 before when there is none. */
+function member(ctx: RouteContext): SessionUser {
+  if (!ctx.user) throw new Error("Member route run without a session.");
+  return ctx.user;
+}
 
 /** Returns a 400 response for a missing required parameter. */
 function missingParam(message: string): RouteResult {
@@ -225,6 +259,75 @@ export const ROUTES: readonly RouteDefinition[] = [
     errorMessage: "Erreur lors de la génération de l'analyse.",
     handle: ({ params, query, ip }) => analyzeBulletin(params.date ?? "", query.url ?? "", ip),
   },
+  {
+    // Member accounts (community plan, lot 1): ways to sign in, and profile of the member if any.
+    method: "GET",
+    path: "/api/community/me",
+    auth: "visitor",
+    errorMessage: "Impossible de charger votre compte.",
+    handle: ({ user }) => accountStatus(user),
+  },
+  {
+    method: "POST",
+    path: "/api/community/handle",
+    auth: "user",
+    rateLimit: PROFILE_RATE_LIMIT,
+    errorMessage: "Erreur lors du changement de pseudo.",
+    readsBody: true,
+    handle: async (ctx) => changeHandle(member(ctx), ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/community/delete-account",
+    auth: "user",
+    rateLimit: PROFILE_RATE_LIMIT,
+    errorMessage: "Erreur lors de la suppression du compte.",
+    readsBody: true,
+    handle: async (ctx) => removeAccount(member(ctx), ctx.headers, ctx.body),
+  },
+  {
+    method: "POST",
+    path: "/api/auth/google",
+    auth: "visitor",
+    rateLimit: SIGN_IN_RATE_LIMIT,
+    errorMessage: "Impossible d'ouvrir la connexion Google.",
+    readsBody: true,
+    handle: ({ headers, body }) => startGoogleSignIn(headers, body),
+  },
+  {
+    // Address registered in the Google console: the browser comes back here, then is redirected.
+    method: "GET",
+    path: "/api/auth/callback/google",
+    auth: "visitor",
+    rateLimit: SIGN_IN_RATE_LIMIT,
+    errorMessage: "La connexion avec Google a échoué.",
+    handle: ({ headers, query }) => finishGoogleSignIn(headers, query),
+  },
+  {
+    method: "POST",
+    path: "/api/auth/email-code",
+    auth: "visitor",
+    rateLimit: { profile: "signinCode", message: "Trop de codes demandés. Réessayez dans 15 minutes." },
+    errorMessage: "Impossible d'envoyer le code.",
+    readsBody: true,
+    handle: ({ body }) => sendEmailCode(body),
+  },
+  {
+    method: "POST",
+    path: "/api/auth/email-sign-in",
+    auth: "visitor",
+    rateLimit: SIGN_IN_RATE_LIMIT,
+    errorMessage: "La connexion a échoué.",
+    readsBody: true,
+    handle: ({ headers, body }) => signInWithCode(headers, body),
+  },
+  {
+    method: "POST",
+    path: "/api/auth/sign-out",
+    auth: "visitor",
+    errorMessage: "La déconnexion a échoué.",
+    handle: ({ headers }) => signOut(headers),
+  },
 ];
 
 /** Query parameter naming the grouped route, set by the rewrites of vercel.json. */
@@ -240,6 +343,16 @@ export const VERCEL_GROUPS: Readonly<Record<string, Readonly<Record<string, stri
     "corporate-actions": "/api/brvm30/corporate-actions",
     audit: "/api/brvm30/audit/:symbol",
     qualitative: "/api/brvm30/qualitative/:symbol",
+  },
+  "/api/community/account": {
+    me: "/api/community/me",
+    handle: "/api/community/handle",
+    "delete-account": "/api/community/delete-account",
+    google: "/api/auth/google",
+    "google-callback": "/api/auth/callback/google",
+    "email-code": "/api/auth/email-code",
+    "email-sign-in": "/api/auth/email-sign-in",
+    "sign-out": "/api/auth/sign-out",
   },
 };
 

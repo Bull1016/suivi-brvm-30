@@ -12,6 +12,8 @@ interface HeaderProps {
   /** Session of the quotations (YYYY-MM-DD); null when unknown: the sync time is shown instead. */
   sessionDate: string | null;
   onTriggerSync: () => void;
+  /** Sign-in button or avatar of the member, last of the header. */
+  account?: React.ReactNode;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -19,7 +21,8 @@ export const Header: React.FC<HeaderProps> = ({
   isSyncing,
   lastSync,
   sessionDate,
-  onTriggerSync
+  onTriggerSync,
+  account
 }) => {
   const syncStamp = lastSync ? formatDate(lastSync) : "En attente";
   const [isOpen, setIsOpen] = React.useState(() => isMarketOpen(new Date()));
@@ -89,6 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
           <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin text-blue-900" : "text-white"}`} aria-hidden="true" />
           <span>{isSyncing ? "Sync…" : "Actualiser"}</span>
         </button>
+        {account}
       </div>
     </header>
   );

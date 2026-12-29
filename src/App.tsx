@@ -23,6 +23,7 @@ import { ComparisonPanel } from "./components/ComparisonPanel";
 import { StatusBanner } from "./components/StatusBanner";
 import { CompositionUpdateBanner } from "./components/CompositionUpdateBanner";
 import { Header } from "./components/Header";
+import { AccountMenu } from "./components/account/AccountMenu";
 import { NavigationTabs, TabType } from "./components/NavigationTabs";
 import { BentoMetrics } from "./components/BentoMetrics";
 import { SectorVariations } from "./components/SectorVariations";
@@ -138,6 +139,7 @@ export default function App() {
           lastSync={lastSync}
           sessionDate={sessionDate}
           onTriggerSync={triggerSync}
+          account={<AccountMenu showStatus={showStatus} />}
         />
 
         {/* Pending composition detected from the official avis */}

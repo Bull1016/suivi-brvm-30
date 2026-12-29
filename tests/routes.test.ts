@@ -356,6 +356,7 @@ describe("Member routes (auth: user)", () => {
     await executeRoute(route(method), { method, headers }, res, {
       params: {},
       query: {},
+      headers,
       ip: "203.0.113.200",
       get body(): unknown {
         throw new Error("body read before the service asked for it");
@@ -365,7 +366,7 @@ describe("Member routes (auth: user)", () => {
   };
   const ownPage = { host: "suivi.example", origin: "https://suivi.example" };
 
-  it("refuses everyone while sign-in is not available", async () => {
+  it("refuses everyone while accounts are not configured", async () => {
     expect((await run("GET", { cookie: "better-auth.session_token=forged" })).statusCode).toBe(401);
     expect(handle).not.toHaveBeenCalled();
   });

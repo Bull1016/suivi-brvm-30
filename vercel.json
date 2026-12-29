@@ -29,6 +29,38 @@
       "destination": "/api/brvm30/admin?resource=qualitative&symbol=:symbol"
     },
     {
+      "source": "/api/community/me",
+      "destination": "/api/community/account?resource=me"
+    },
+    {
+      "source": "/api/community/handle",
+      "destination": "/api/community/account?resource=handle"
+    },
+    {
+      "source": "/api/community/delete-account",
+      "destination": "/api/community/account?resource=delete-account"
+    },
+    {
+      "source": "/api/auth/google",
+      "destination": "/api/community/account?resource=google"
+    },
+    {
+      "source": "/api/auth/callback/google",
+      "destination": "/api/community/account?resource=google-callback"
+    },
+    {
+      "source": "/api/auth/email-code",
+      "destination": "/api/community/account?resource=email-code"
+    },
+    {
+      "source": "/api/auth/email-sign-in",
+      "destination": "/api/community/account?resource=email-sign-in"
+    },
+    {
+      "source": "/api/auth/sign-out",
+      "destination": "/api/community/account?resource=sign-out"
+    },
+    {
       "source": "/admin",
       "destination": "/index.html"
     },

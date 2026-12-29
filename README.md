@@ -87,7 +87,7 @@ lib/brvm/fundamentals/               # Analyse fondamentale : ajustements, impor
 src/components/stock/                # Page /action/<SYMB>
 src/components/admin/                # Saisie opérateur de /admin
 src/                                 # Interface React + composants
-lib/community/                       # Espace Communauté (en cours) : session des membres
+lib/community/                       # Espace Communauté (en cours) : comptes, sessions, profils anonymes
 db/migrations/                       # Schéma Postgres de la communauté, à appliquer dans l'ordre
 api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
@@ -95,7 +95,35 @@ server.ts                            # Serveur Express de développement & produ
 
 ### Base Postgres (Communauté, en cours)
 
-Les comptes et les publications iront dans Postgres (Neon) ; les cours et les analyses restent dans Redis. `db/migrations/` contient le schéma : `0001_auth.sql` (tables de Better Auth 1.7.32) puis `0002_community.sql` (profils anonymes, publications, commentaires, votes, signalements). `tests/community-schema.test.ts` les applique à un Postgres embarqué (PGlite), sans réseau. Aucune base n'est encore branchée : l'accès « membre connecté » (`auth: "user"` dans `routes.ts`) refuse tout le monde tant que la connexion n'est pas livrée.
+Les comptes et les publications iront dans Postgres (Neon) ; les cours et les analyses restent dans Redis. `db/migrations/` contient le schéma : `0001_auth.sql` (tables de Better Auth 1.7.32) puis `0002_community.sql` (profils anonymes, publications, commentaires, votes, signalements). `tests/community-schema.test.ts` les applique à un Postgres embarqué (PGlite), sans réseau. Une route `auth: "user"` (`routes.ts`) exige une session ; une route `auth: "visitor"` la lit sans l'exiger.
+
+#### Comptes des membres
+
+Connexion par Google ou par un code à 6 chiffres envoyé par e-mail (Resend), sans mot de passe. Better Auth fonctionne dans l'application, mais ses propres routes ne sont pas exposées : elles renverraient l'e-mail et le jeton de session. Les routes `/api/auth/*` et `/api/community/*` l'appellent en interne et partagent une seule fonction Vercel.
+
+- **Anonymat** : pseudo et avatar sont tirés au hasard, le pseudo est modifiable une fois. Le nom, la photo et les jetons Google ne sont pas enregistrés. L'e-mail l'est : l'exploitant peut relier un pseudo à une adresse.
+- **Session** : 30 jours, sans prolongation.
+- **Code** : valable 10 minutes, 3 essais, stocké haché ; 6 codes par heure et par adresse, 10 par quart d'heure et par IP.
+- **Suppression du compte** : efface l'e-mail, les sessions et le lien Google. Le profil ne reste, détaché, que s'il a des publications.
+
+| Variable | Rôle |
+|---|---|
+| `DATABASE_URL` | Postgres (Neon : adresse avec *pooler*) |
+| `BETTER_AUTH_SECRET` | Signature des sessions, 32 caractères au moins (`openssl rand -base64 32`) ; le changer déconnecte tout le monde |
+| `BETTER_AUTH_URL` | Adresse publique du site, en https (`http://127.0.0.1:3000` en local) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Facultatif : bouton Google |
+| `RESEND_API_KEY`, `AUTH_EMAIL_FROM` | Facultatif : codes par e-mail, depuis un domaine vérifié dans Resend |
+
+Tant que les trois premières manquent, ou qu'aucun mode de connexion n'est configuré, le bouton « Se connecter » reste masqué et le reste du site fonctionne normalement.
+
+Mise en service :
+
+1. Appliquer les migrations dans l'ordre : `psql "$DATABASE_URL" -f db/migrations/0001_auth.sql`, puis `0002_community.sql`.
+2. Dans Google Cloud, créer un client OAuth « Application Web » avec l'URI de redirection `<BETTER_AUTH_URL>/api/auth/callback/google`.
+3. Vérifier le domaine d'envoi dans Resend (SPF et DKIM).
+4. Définir les variables dans Vercel, puis redéployer. Une prévisualisation Vercel a sa propre adresse : la connexion n'y fonctionne que si `BETTER_AUTH_URL` y correspond.
+
+En local, avec `npm run dev` et `NODE_ENV=development`, un code demandé sans Resend s'affiche dans le terminal. Ouvrir le site à l'adresse exacte de `BETTER_AUTH_URL` (`127.0.0.1` et `localhost` sont deux origines différentes).
 
 ### Données dans Redis
 
@@ -214,7 +242,7 @@ Les routes sont déclarées dans `lib/brvm/routes.ts`. Chaque chemin a en plus u
 - **chemin modifié** : modifier `routes.ts`, puis déplacer ou renommer le fichier `api/…` et mettre à jour le chemin passé à `toVercelHandler` ;
 - **dernière méthode d'un chemin supprimée** : supprimer aussi son fichier `api/…` (une méthode supprimée parmi d'autres ne demande que `routes.ts`).
 
-Le plan Hobby de Vercel limite le projet à 12 fonctions. Les routes d'administration `corporate-actions`, `audit` et `qualitative` partagent donc le fichier `api/brvm30/admin.ts` : le groupe est déclaré dans `VERCEL_GROUPS` (`routes.ts`) et `vercel.json` réécrit chaque URL publique, inchangée, vers `/api/brvm30/admin?resource=<nom>`. Chaque route garde son jeton et sa limite de requêtes. Une route ajoutée à un groupe demande une entrée dans `VERCEL_GROUPS` et une réécriture dans `vercel.json`, sans nouveau fichier.
+Le plan Hobby de Vercel limite le projet à 12 fonctions. Les routes d'administration `corporate-actions`, `audit` et `qualitative` partagent donc le fichier `api/brvm30/admin.ts`, et les routes des comptes `api/community/account.ts` (11 fonctions sur 12) : le groupe est déclaré dans `VERCEL_GROUPS` (`routes.ts`) et `vercel.json` réécrit chaque URL publique, inchangée, vers `<fonction>?resource=<nom>`. Chaque route garde son jeton et sa limite de requêtes. Une route ajoutée à un groupe demande une entrée dans `VERCEL_GROUPS` et une réécriture dans `vercel.json`, sans nouveau fichier.
 
 Le test `tests/routes.test.ts` vérifie que `api/`, `vercel.json` et `routes.ts` restent alignés.
 

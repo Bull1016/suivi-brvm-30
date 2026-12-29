@@ -560,3 +560,21 @@ export interface FundamentalAnalysis {
     score: number;
   };
 }
+
+/** Anonymous profile of the signed-in member: nothing here identifies the person. */
+export interface MemberProfile {
+  handle: string;
+  /** Random text the avatar is drawn from. */
+  avatarSeed: string;
+  /** The handle can be changed once. */
+  canChangeHandle: boolean;
+}
+
+/** Response of GET /api/community/me. */
+export interface AccountStatus {
+  success: true;
+  /** Ways to sign in that are configured; the sign-in button is hidden when there is none. */
+  methods: { google: boolean; email: boolean };
+  /** null when signed out. */
+  profile: MemberProfile | null;
+}

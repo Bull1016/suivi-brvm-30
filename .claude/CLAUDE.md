@@ -13,7 +13,7 @@ Pour le détail de l'architecture et l'historique des décisions : `README.md` e
 - **Demander avant** de déployer, de modifier les variables Vercel, d'écrire ou de purger le Redis
   de production, ou de lancer `npm audit fix --force` (montées majeures).
 - Ne jamais lire, afficher ni committer `.env` ou un secret (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CRON_SECRET`,
-  `ADMIN_TOKEN`, jetons Upstash).
+  `ADMIN_TOKEN`, `DATABASE_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`, `RESEND_API_KEY`, jetons Upstash).
 - Les tests n'appellent jamais le réseau ; `npm run check:sectors` le fait (brvm.org) : ne le lancer
   que pour un diagnostic de scraping.
 - Si un point de l'audit est traité, cocher la case correspondante dans la §11 de
@@ -38,9 +38,9 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels, médianes et position de chaque ratio) |
-| `lib/community/` | Espace Communauté (en cours) : session des membres (`session.ts`) |
+| `lib/community/` | Espace Communauté (en cours) : `config` (variables ; null = connexion fermée), `auth` (Better Auth, chargé à la demande), `session`, `accounts` (cas d'usage), `profiles` (pseudo anonyme), `email` (Resend) |
 | `db/migrations/` | Schéma Postgres de la communauté ; ne jamais modifier une migration déjà appliquée, en ajouter une |
-| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts` regroupe trois routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`, limite de 12 fonctions) |
+| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts` et `api/community/account.ts` regroupent plusieurs routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`, limite de 12 fonctions) |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
 | `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |
@@ -121,6 +121,8 @@ l'analyse des BOC renvoie un message « non configurée » (502).
     `POST /api/brvm30/corporate-actions`, `GET /api/brvm30/audit/:symbol`,
     `GET|POST /api/brvm30/qualitative/:symbol`, rate limit `admin` ; génération IA : profil `qualitative`).
   Comparaison à temps constant (`bearerMatches` dans `http.ts`) et rate limit `confirm` (5 / 15 min).
+- **Comptes des membres** : ne jamais exposer le handler de Better Auth (il renvoie e-mail et jeton de session) ;
+  passer par `lib/community/accounts.ts`. Aucune réponse d'API ne contient l'e-mail, l'identité Google ou l'id du compte.
 - **Proxy « fail closed »** : `X-Forwarded-For` n'est fait confiance qu'avec `TRUST_PROXY` > 0
   **et** `REVERSE_PROXY=true`. Ne pas assouplir.
 - **Pas de proxy IA ouvert** : l'analyse d'un BOC n'accepte que des URL `https://www.brvm.org`

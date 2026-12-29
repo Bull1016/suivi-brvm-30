@@ -1,4 +1,7 @@
-type HeaderMap = Record<string, string | string[] | undefined>;
+import { getCommunity } from "./auth.js";
+
+/** Request headers, as given by Express and Vercel. */
+export type HeaderMap = Record<string, string | string[] | undefined>;
 
 /** Signed-in member. Only the account id: the e-mail and Google identity never leave the auth layer. */
 export type SessionUser = {
@@ -7,7 +10,7 @@ export type SessionUser = {
 };
 
 /** Reads a header that must have exactly one value. */
-function singleHeader(headers: HeaderMap, name: string): string {
+export function singleHeader(headers: HeaderMap, name: string): string {
   const value = headers[name];
   return typeof value === "string" ? value : "";
 }
@@ -27,10 +30,12 @@ export function isSameOrigin(headers: HeaderMap): boolean {
   }
 }
 
-/**
- * Returns the member of the session cookie, null when signed out. Sign-in is not available yet
- * (community plan, lot 1): every caller is signed out, so "user" routes stay closed.
- */
-export async function getSessionUser(_headers: HeaderMap): Promise<SessionUser | null> {
-  return null;
+/** Returns the member of the session cookie, null when signed out or while accounts are not configured. */
+export async function getSessionUser(headers: HeaderMap): Promise<SessionUser | null> {
+  const cookie = singleHeader(headers, "cookie");
+  // Most visitors have no session: answer without loading the auth layer or the database.
+  if (!cookie.includes("session_token=")) return null;
+  const community = await getCommunity();
+  const session = await community?.auth.api.getSession({ headers: new Headers({ cookie }) });
+  return session ? { id: session.user.id } : null;
 }
