@@ -17,6 +17,18 @@
   },
   "rewrites": [
     {
+      "source": "/api/brvm30/corporate-actions",
+      "destination": "/api/brvm30/admin?resource=corporate-actions"
+    },
+    {
+      "source": "/api/brvm30/audit/:symbol",
+      "destination": "/api/brvm30/admin?resource=audit&symbol=:symbol"
+    },
+    {
+      "source": "/api/brvm30/qualitative/:symbol",
+      "destination": "/api/brvm30/admin?resource=qualitative&symbol=:symbol"
+    },
+    {
       "source": "/admin",
       "destination": "/index.html"
     },

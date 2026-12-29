@@ -5,10 +5,11 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mountExpressRoutes, toVercelHandler, type AdapterRequest } from "../lib/brvm/adapters";
+import { executeRoute, mountExpressRoutes, toVercelGroupHandler, toVercelHandler, type AdapterRequest } from "../lib/brvm/adapters";
 import { getCallerIp } from "../lib/brvm/http";
-import { ROUTES } from "../lib/brvm/routes";
+import { pathParamNames, ROUTES, VERCEL_GROUPS, type RouteContext, type RouteDefinition } from "../lib/brvm/routes";
 import * as service from "../lib/brvm/service";
+import { getSessionUser, isSameOrigin } from "../lib/community/session";
 
 vi.mock("../lib/brvm/service", () => ({
   listStocks: vi.fn(),
@@ -21,7 +22,15 @@ vi.mock("../lib/brvm/service", () => ({
   analyzeBulletin: vi.fn(),
   stockFundamentals: vi.fn(),
   sectorPeers: vi.fn(),
+  updateCorporateActions: vi.fn(),
+  stockAuditLog: vi.fn(),
+  qualitativeReview: vi.fn(),
+  updateQualitative: vi.fn(),
 }));
+vi.mock("../lib/community/session", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../lib/community/session")>();
+  return { ...original, getSessionUser: vi.fn(original.getSessionUser) };
+});
 
 const mocked = vi.mocked(service);
 const ROOT = path.join(__dirname, "..");
@@ -92,8 +101,9 @@ describe("Route table coherence (audit M-02)", () => {
   it("every api/ file serves the route table path matching its location, and vice versa", async () => {
     const files = apiFiles();
     const filePaths = files.map(routePathOfFile).sort();
-    const tablePaths = [...new Set(ROUTES.map((r) => r.path))].sort();
-    expect(filePaths).toEqual(tablePaths);
+    const grouped = Object.values(VERCEL_GROUPS).flatMap((group) => Object.values(group));
+    const ownPaths = [...new Set(ROUTES.map((r) => r.path))].filter((p) => !grouped.includes(p));
+    expect(filePaths).toEqual([...ownPaths, ...Object.keys(VERCEL_GROUPS)].sort());
 
     for (const file of files) {
       const module = await import(file);
@@ -104,6 +114,20 @@ describe("Route table coherence (audit M-02)", () => {
 
   it("stays within the 12 serverless functions of the Vercel Hobby plan", () => {
     expect(apiFiles().length).toBeLessThanOrEqual(12);
+  });
+
+  it("rewrites every grouped route to its shared function in vercel.json", () => {
+    const { rewrites } = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf-8")) as {
+      rewrites: { source: string; destination: string }[];
+    };
+    const expected = Object.entries(VERCEL_GROUPS).flatMap(([file, group]) =>
+      Object.entries(group).map(([name, source]) => {
+        expect(ROUTES.some((r) => r.path === source), source).toBe(true);
+        const params = pathParamNames(source).map((param) => `&${param}=:${param}`);
+        return { source, destination: `${file}?resource=${name}${params.join("")}` };
+      })
+    );
+    expect(rewrites.filter((r) => r.source.startsWith("/api/"))).toEqual(expected);
   });
 
   it("serves the sector comparators from the fundamentals function (?view=peers)", async () => {
@@ -267,6 +291,114 @@ describe("Vercel adapter", () => {
     expect(body.errorId).toMatch(UUID);
     expect(JSON.stringify(body)).not.toContain("ECONNREFUSED");
     expect(log).toHaveBeenCalledWith(expect.stringContaining(body.errorId), expect.any(Error));
+  });
+});
+
+describe("Grouped Vercel function (community plan, lot 0)", () => {
+  const handler = toVercelGroupHandler("/api/brvm30/admin");
+  const admin = { authorization: "Bearer admin-token" };
+
+  it("runs the route named by ?resource= with its parameters", async () => {
+    mocked.stockAuditLog.mockResolvedValue({ status: 200, body: { success: true, kind: "audit" } } as never);
+    mocked.updateCorporateActions.mockResolvedValue({ status: 200, body: { success: true } } as never);
+    mocked.updateQualitative.mockResolvedValue({ status: 200, body: { success: true } } as never);
+
+    const audit = fakeResponse();
+    await handler(fakeRequest({ headers: admin, query: { resource: "audit", symbol: "SNTS", limit: "5" } }), audit);
+    expect(audit.body).toEqual({ success: true, kind: "audit" });
+    expect(mocked.stockAuditLog).toHaveBeenCalledWith("SNTS", "5");
+
+    const body = { action: "x" };
+    await handler(fakeRequest({ method: "POST", headers: admin, query: { resource: "corporate-actions" }, body }), fakeResponse());
+    expect(mocked.updateCorporateActions).toHaveBeenCalledWith(body);
+    await handler(
+      fakeRequest({ method: "POST", headers: admin, query: { resource: "qualitative", symbol: "SNTS" }, body }),
+      fakeResponse()
+    );
+    expect(mocked.updateQualitative).toHaveBeenCalledWith("SNTS", body, expect.any(String));
+  });
+
+  it("keeps the operator token and the methods of each route", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const [resource, method] of [["corporate-actions", "POST"], ["audit", "GET"], ["qualitative", "GET"]]) {
+      const res = fakeResponse();
+      await handler(fakeRequest({ method, query: { resource, symbol: "SNTS" } }), res);
+      expect(res.statusCode, resource).toBe(401);
+    }
+    const wrongMethod = fakeResponse();
+    await handler(fakeRequest({ method: "POST", headers: admin, query: { resource: "audit", symbol: "SNTS" } }), wrongMethod);
+    expect(wrongMethod.statusCode).toBe(405);
+    expect(wrongMethod.headers.allow).toBe("GET");
+  });
+
+  it("answers 404 for an unknown or missing resource, and refuses an undeclared group", async () => {
+    for (const query of [{}, { resource: "stocks" }, { resource: "constructor" }]) {
+      const res = fakeResponse();
+      await handler(fakeRequest({ headers: admin, query }), res);
+      expect(res.statusCode).toBe(404);
+    }
+    expect(() => toVercelGroupHandler("/api/unknown")).toThrow(/No API route group/);
+  });
+});
+
+describe("Member routes (auth: user)", () => {
+  const handle = vi.fn(async ({ user }: RouteContext) => ({ status: 200, body: { success: true, id: user?.id } }));
+  const route = (method: "GET" | "POST"): RouteDefinition => ({
+    method,
+    path: "/api/test",
+    auth: "user",
+    cacheControl: "s-maxage=60",
+    errorMessage: "Erreur.",
+    handle,
+  });
+  const run = async (method: "GET" | "POST", headers: Record<string, string>) => {
+    const res = fakeResponse();
+    await executeRoute(route(method), { method, headers }, res, {
+      params: {},
+      query: {},
+      ip: "203.0.113.200",
+      get body(): unknown {
+        throw new Error("body read before the service asked for it");
+      },
+    });
+    return res;
+  };
+  const ownPage = { host: "suivi.example", origin: "https://suivi.example" };
+
+  it("refuses everyone while sign-in is not available", async () => {
+    expect((await run("GET", { cookie: "better-auth.session_token=forged" })).statusCode).toBe(401);
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it("hands the member to the service and never caches the response", async () => {
+    vi.mocked(getSessionUser).mockResolvedValueOnce({ id: "u1" });
+    const res = await run("POST", ownPage);
+    expect(res.body).toEqual({ success: true, id: "u1" });
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("refuses a write from another origin before reading the session", async () => {
+    const res = await run("POST", { ...ownPage, origin: "https://evil.example" });
+    expect(res.statusCode).toBe(403);
+    expect(getSessionUser).not.toHaveBeenCalled();
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it("stays closed when the session cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(getSessionUser).mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    const res = await run("GET", {});
+    expect(res.statusCode).toBe(500);
+    expect(JSON.stringify(res.body)).not.toContain("ECONNREFUSED");
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it("compares the origin with the host, port included", () => {
+    expect(isSameOrigin({ origin: "http://127.0.0.1:3000", host: "127.0.0.1:3000" })).toBe(true);
+    expect(isSameOrigin({ origin: "http://127.0.0.1:4000", host: "127.0.0.1:3000" })).toBe(false);
+    expect(isSameOrigin({ origin: "https://suivi.example.evil.com", host: "suivi.example" })).toBe(false);
+    expect(isSameOrigin({ origin: "null", host: "suivi.example" })).toBe(false);
+    expect(isSameOrigin({ host: "suivi.example" })).toBe(false);
   });
 });
 

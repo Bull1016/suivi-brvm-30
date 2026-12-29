@@ -38,7 +38,9 @@ analysés par IA, et veille de la composition officielle de l'indice.
 | `lib/brvm/boc-analysis.ts` | Analyse des BOC : téléchargement du PDF (brvm.org) puis Claude Haiku 5.5 via OpenRouter (`fetch`) |
 | `lib/brvm/types.ts` | **Seul fichier de types**, importé aussi par le front via `@/lib/brvm/types` |
 | `lib/brvm/fundamentals/` | Analyse fondamentale, fonctions pures partagées serveur/front : `adjust` (opérations sur titres, net), `import` (contrôles et fusion Sika), `grids` (champs par grille), `manual` (saisie), `ratios`, `valuation` (simulateur), `qualitative`, `snapshot` (entrée du futur score), `peers` (agrégats sectoriels, médianes et position de chaque ratio) |
-| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` |
+| `lib/community/` | Espace Communauté (en cours) : session des membres (`session.ts`) |
+| `db/migrations/` | Schéma Postgres de la communauté ; ne jamais modifier une migration déjà appliquée, en ajouter une |
+| `api/**` | Fichiers Vercel d'une ligne : `export default toVercelHandler("<chemin>")` ; `api/brvm30/admin.ts` regroupe trois routes (`VERCEL_GROUPS` dans `routes.ts` + réécritures de `vercel.json`, limite de 12 fonctions) |
 | `server.ts` | Serveur Express (dev avec Vite en middleware, prod hors Vercel) |
 | `src/` | SPA React 19 + Tailwind v4 ; l'état vit dans `src/hooks/` ; routage minimal (`src/utils/route.ts`) : `/`, `/admin`, `/methodologie`, `/simulateur` (calcul : `src/utils/simulation.ts`), `/action/<SYMB>` (une nouvelle page demande aussi un rewrite dans `vercel.json`) |
 | `data/brvm30-composition.json` | **Source de vérité de la composition** (avis actif) |

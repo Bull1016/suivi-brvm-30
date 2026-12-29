@@ -19,6 +19,7 @@ import {
   updateCorporateActions,
 } from "./service.js";
 import type { RateLimitProfile } from "./http.js";
+import type { SessionUser } from "../community/session.js";
 
 /** HTTP methods used by the API. */
 export type HttpMethod = "GET" | "POST";
@@ -32,6 +33,8 @@ export type RouteContext = {
   body: unknown;
   /** Caller IP as resolved by getCallerIp. */
   ip: string;
+  /** Signed-in member, set by the adapter on "user" routes only. */
+  user?: SessionUser;
 };
 
 /** Result of a route: the services already return this `{ status, body }` shape. */
@@ -52,10 +55,13 @@ export type RouteDefinition = {
   method: HttpMethod;
   /** Express path syntax; each segment ":name" matches one Vercel "[name]" file segment. */
   path: string;
-  /** Required bearer token: CRON_SECRET ("cron") or ADMIN_TOKEN ("admin"). */
-  auth?: "cron" | "admin";
+  /**
+   * Required access: CRON_SECRET ("cron") or ADMIN_TOKEN ("admin") bearer token, or the session
+   * cookie of a member ("user"). A "user" route also refuses writes coming from another origin.
+   */
+  auth?: "cron" | "admin" | "user";
   rateLimit?: RouteRateLimit;
-  /** Cache-Control sent with a successful (< 400) response; errors are always "no-store". */
+  /** Cache-Control sent with a successful (< 400) response; errors and routes with `auth` are always "no-store". */
   cacheControl?: string;
   /** Generic message returned on an unexpected error (audit M-03). */
   errorMessage: string;
@@ -220,6 +226,22 @@ export const ROUTES: readonly RouteDefinition[] = [
     handle: ({ params, query, ip }) => analyzeBulletin(params.date ?? "", query.url ?? "", ip),
   },
 ];
+
+/** Query parameter naming the grouped route, set by the rewrites of vercel.json. */
+export const GROUP_PARAM = "resource";
+
+/**
+ * Routes served by one shared Vercel function, to stay within the 12 functions of the Hobby plan.
+ * Key: path of the function file; value: `?resource=` name → route path. Public URLs do not change:
+ * vercel.json rewrites each of them to the function. Each route keeps its own auth and rate limit.
+ */
+export const VERCEL_GROUPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "/api/brvm30/admin": {
+    "corporate-actions": "/api/brvm30/corporate-actions",
+    audit: "/api/brvm30/audit/:symbol",
+    qualitative: "/api/brvm30/qualitative/:symbol",
+  },
+};
 
 /** Returns the names of the dynamic segments of a route path ("/a/:b/:c" → ["b", "c"]). */
 export function pathParamNames(path: string): string[] {

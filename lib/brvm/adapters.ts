@@ -1,4 +1,5 @@
 import type { Express, Request as ExpressRequest, RequestHandler } from "express";
+import { getSessionUser, isSameOrigin } from "../community/session.js";
 import { internalError } from "./errors.js";
 import {
   checkRateLimit,
@@ -7,7 +8,7 @@ import {
   isCronAuthorized,
   warnIfRedisMissingInProduction,
 } from "./http.js";
-import { pathParamNames, ROUTES, type RouteContext, type RouteDefinition } from "./routes.js";
+import { GROUP_PARAM, pathParamNames, ROUTES, VERCEL_GROUPS, type RouteContext, type RouteDefinition } from "./routes.js";
 
 type HeaderMap = Record<string, string | string[] | undefined>;
 
@@ -33,7 +34,10 @@ export type VercelRouteHandler = ((req: AdapterRequest, res: AdapterResponse) =>
   routePath: string;
 };
 
-const UNAUTHORIZED_MESSAGES: Record<NonNullable<RouteDefinition["auth"]>, string> = {
+/** Access checked with a bearer token. */
+type TokenAuth = Exclude<NonNullable<RouteDefinition["auth"]>, "user">;
+
+const UNAUTHORIZED_MESSAGES: Record<TokenAuth, string> = {
   cron: "Non autorisé. Jeton CRON_SECRET invalide.",
   admin: "Non autorisé. Jeton opérateur invalide.",
 };
@@ -52,13 +56,13 @@ function toStringRecord(query: Record<string, unknown> | undefined): Record<stri
 }
 
 /** Checks the bearer token required by a route. */
-function isAuthorized(auth: NonNullable<RouteDefinition["auth"]>, req: AdapterRequest): boolean {
+function isAuthorized(auth: TokenAuth, req: AdapterRequest): boolean {
   return auth === "admin" ? isAdminAuthorized(req) : isCronAuthorized(req);
 }
 
-/** Sends a JSON response with the route caching policy (errors are never cached). */
+/** Sends a JSON response with the route caching policy (errors and protected routes are never cached). */
 function send(res: AdapterResponse, route: RouteDefinition, status: number, body: unknown): void {
-  res.setHeader("Cache-Control", status < 400 && route.cacheControl ? route.cacheControl : "no-store");
+  res.setHeader("Cache-Control", status < 400 && !route.auth && route.cacheControl ? route.cacheControl : "no-store");
   res.status(status).json(body);
 }
 
@@ -78,7 +82,16 @@ export async function executeRoute(
     if (route.rateLimit && !(await checkRateLimit(route.rateLimit.profile, ctx.ip))) {
       return send(res, route, 429, { success: false, message: route.rateLimit.message });
     }
-    if (route.auth && !isAuthorized(route.auth, req)) {
+    if (route.auth === "user") {
+      // The session cookie is sent by the browser on its own: a write must come from our pages.
+      if (route.method !== "GET" && !isSameOrigin(req.headers)) {
+        return send(res, route, 403, { success: false, message: "Requête refusée : origine non autorisée." });
+      }
+      const user = await getSessionUser(req.headers);
+      if (!user) return send(res, route, 401, { success: false, message: "Connectez-vous pour continuer." });
+      // Assigned, not spread: copying ctx would read the lazy Vercel body.
+      ctx.user = user;
+    } else if (route.auth && !isAuthorized(route.auth, req)) {
       console.warn(`Unauthorized ${route.method} ${route.path}: invalid ${route.auth} token.`);
       return send(res, route, 401, { success: false, message: UNAUTHORIZED_MESSAGES[route.auth] });
     }
@@ -133,6 +146,27 @@ export function toVercelHandler(path: string): VercelRouteHandler {
       },
     };
     await executeRoute(route, req, res, ctx);
+  };
+  return Object.assign(handler, { routePath: path });
+}
+
+/**
+ * Builds the Vercel function shared by the routes of a group (VERCEL_GROUPS). `?resource=`, set by
+ * the rewrites of vercel.json, names the route; each one runs with its own auth and rate limit.
+ */
+export function toVercelGroupHandler(path: string): VercelRouteHandler {
+  const group = VERCEL_GROUPS[path];
+  if (!group) throw new Error(`No API route group declared for ${path}.`);
+  const handlers = new Map(Object.entries(group).map(([name, routePath]) => [name, toVercelHandler(routePath)]));
+
+  const handler = async (req: AdapterRequest, res: AdapterResponse) => {
+    const target = handlers.get(firstString(req.query?.[GROUP_PARAM]));
+    if (!target) {
+      res.setHeader("Cache-Control", "no-store");
+      res.status(404).json({ success: false, message: "Ressource introuvable." });
+      return;
+    }
+    await target(req, res);
   };
   return Object.assign(handler, { routePath: path });
 }

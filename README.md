@@ -87,9 +87,15 @@ lib/brvm/fundamentals/               # Analyse fondamentale : ajustements, impor
 src/components/stock/                # Page /action/<SYMB>
 src/components/admin/                # Saisie opérateur de /admin
 src/                                 # Interface React + composants
+lib/community/                       # Espace Communauté (en cours) : session des membres
+db/migrations/                       # Schéma Postgres de la communauté, à appliquer dans l'ordre
 api/                                 # Fonctions Vercel : une ligne par route, générée depuis routes.ts
 server.ts                            # Serveur Express de développement & production
 ```
+
+### Base Postgres (Communauté, en cours)
+
+Les comptes et les publications iront dans Postgres (Neon) ; les cours et les analyses restent dans Redis. `db/migrations/` contient le schéma : `0001_auth.sql` (tables de Better Auth 1.7.32) puis `0002_community.sql` (profils anonymes, publications, commentaires, votes, signalements). `tests/community-schema.test.ts` les applique à un Postgres embarqué (PGlite), sans réseau. Aucune base n'est encore branchée : l'accès « membre connecté » (`auth: "user"` dans `routes.ts`) refuse tout le monde tant que la connexion n'est pas livrée.
 
 ### Données dans Redis
 
@@ -208,7 +214,9 @@ Les routes sont déclarées dans `lib/brvm/routes.ts`. Chaque chemin a en plus u
 - **chemin modifié** : modifier `routes.ts`, puis déplacer ou renommer le fichier `api/…` et mettre à jour le chemin passé à `toVercelHandler` ;
 - **dernière méthode d'un chemin supprimée** : supprimer aussi son fichier `api/…` (une méthode supprimée parmi d'autres ne demande que `routes.ts`).
 
-Le test `tests/routes.test.ts` vérifie que `api/` et `routes.ts` restent alignés.
+Le plan Hobby de Vercel limite le projet à 12 fonctions. Les routes d'administration `corporate-actions`, `audit` et `qualitative` partagent donc le fichier `api/brvm30/admin.ts` : le groupe est déclaré dans `VERCEL_GROUPS` (`routes.ts`) et `vercel.json` réécrit chaque URL publique, inchangée, vers `/api/brvm30/admin?resource=<nom>`. Chaque route garde son jeton et sa limite de requêtes. Une route ajoutée à un groupe demande une entrée dans `VERCEL_GROUPS` et une réécriture dans `vercel.json`, sans nouveau fichier.
+
+Le test `tests/routes.test.ts` vérifie que `api/`, `vercel.json` et `routes.ts` restent alignés.
 
 Après le premier déploiement du Sprint 2, purger une fois les caches écrits sans expiration (ancien hash des descriptions et analyses de BOC) :
 
